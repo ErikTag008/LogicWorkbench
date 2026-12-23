@@ -19,6 +19,8 @@ include_directories(src)
 set(CORE_FILES
     src/core/Component.cpp
     src/core/Gates.cpp
+    src/core/Switch.cpp
+    src/core/LED.cpp
 )
 
 # Program 1: the app.

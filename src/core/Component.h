@@ -9,7 +9,7 @@ protected:
 public:
 	Component(size_t input_count, size_t output_count);
 	void SetInput(size_t input_index, bool value);
-	bool GetOutput(size_t output_index) const;
+	bool GetOutput(size_t output_index = 0) const;
 	virtual void Eval() = 0;
 	virtual ~Component() = default;
 };

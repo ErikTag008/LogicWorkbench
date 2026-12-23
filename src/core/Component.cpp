@@ -7,7 +7,7 @@ void Component::SetInput(size_t input_index, bool value)
 	m_inputs.at(input_index) = value;
 }
 
-bool Component::GetOutput(size_t output_index) const
+bool Component::GetOutput(size_t output_index ) const
 {
 	return m_outputs.at(output_index);
 }
