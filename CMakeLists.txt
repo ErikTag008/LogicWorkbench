@@ -17,7 +17,8 @@ include_directories(src)
 
 # Every .cpp file in src/core goes in this list (headers don't need to).
 set(CORE_FILES
-    # src/core/Gates.cpp
+    src/core/Component.cpp
+    src/core/Gates.cpp
 )
 
 # Program 1: the app.
