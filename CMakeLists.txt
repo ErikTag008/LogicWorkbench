@@ -21,6 +21,7 @@ set(CORE_FILES
     src/core/Gates.cpp
     src/core/Switch.cpp
     src/core/LED.cpp
+    src/core/Circuit.cpp
 )
 
 # Program 1: the app.

@@ -1,6 +1,9 @@
 #include <iostream>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
+#include "core/Circuit.h"
 #include "core/Gates.h"
 #include "core/LED.h"
 #include "core/Switch.h"
@@ -158,6 +161,52 @@ void testHandWiredAnd()
     check("Circuit 1 AND 0 leaves the LED unlit", led.IsLit() == false);
 }
 
+void testCircuitComponents()
+{
+    Circuit circuit;
+
+    auto sw = std::make_unique<Switch>();
+    Component* swPtr = sw.get();  // non-owning, the circuit takes ownership below
+
+    size_t swIndex = circuit.AddComponent(std::move(sw));
+    size_t gateIndex = circuit.AddComponent(std::make_unique<AndGate>());
+    check("Circuit first component gets index 0", swIndex == 0);
+    check("Circuit second component gets index 1", gateIndex == 1);
+    check("Circuit GetComponent returns the added object", &circuit.GetComponent(swIndex) == swPtr);
+
+    bool threw = false;
+    try
+    {
+        circuit.AddComponent(nullptr);
+    }
+    catch (const std::invalid_argument&)
+    {
+        threw = true;
+    }
+    check("Circuit rejects a null component", threw);
+}
+
+void testCircuitConnect()
+{
+    Circuit circuit;
+    size_t a = circuit.AddComponent(std::make_unique<Switch>());
+    size_t b = circuit.AddComponent(std::make_unique<Switch>());
+    size_t gate = circuit.AddComponent(std::make_unique<AndGate>());
+    size_t led = circuit.AddComponent(std::make_unique<LED>());
+
+    // Wire order: from component, from pin, to component, to pin.
+    check("Connect rejects a missing source", !circuit.Connect(Wire{ 99, 0, gate, 0 }));
+    check("Connect rejects a missing target", !circuit.Connect(Wire{ a, 0, 99, 0 }));
+    check("Connect rejects a bad output pin", !circuit.Connect(Wire{ a, 1, gate, 0 }));
+    check("Connect rejects a bad input pin", !circuit.Connect(Wire{ a, 0, gate, 2 }));
+    check("Connect rejects an LED as source", !circuit.Connect(Wire{ led, 0, gate, 0 }));
+
+    check("Connect accepts a valid wire", circuit.Connect(Wire{ a, 0, gate, 0 }));
+    check("Connect rejects a second wire into the same input", !circuit.Connect(Wire{ b, 0, gate, 0 }));
+    check("Connect lets one output feed both inputs of a gate", circuit.Connect(Wire{ a, 0, gate, 1 }));
+    check("Connect lets one output feed another component", circuit.Connect(Wire{ a, 0, led, 0 }));
+}
+
 int main()
 {
     testAndGate();
@@ -168,6 +217,8 @@ int main()
     testSwitch();
     testLED();
     testHandWiredAnd();
+    testCircuitComponents();
+    testCircuitConnect();
 
     std::cout << failedCount << " failed\n";
 

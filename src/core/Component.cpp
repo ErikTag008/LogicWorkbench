@@ -12,3 +12,13 @@ bool Component::GetOutput(size_t output_index ) const
 	return m_outputs.at(output_index);
 }
 
+size_t Component::GetInputCount() const
+{
+	return m_inputs.size();
+}
+
+size_t Component::GetOutputCount() const
+{
+	return m_outputs.size();
+}
+
