@@ -207,6 +207,102 @@ void testCircuitConnect()
     check("Connect lets one output feed another component", circuit.Connect(Wire{ a, 0, led, 0 }));
 }
 
+// The LED is added first and the switches last, so evaluating in index order would fail.
+void testCircuitEvalOrder()
+{
+    Circuit circuit;
+    auto ledOwner = std::make_unique<LED>();
+    auto aOwner = std::make_unique<Switch>();
+    auto bOwner = std::make_unique<Switch>();
+    LED* ledPtr = ledOwner.get();  // non-owning, the circuit takes ownership below
+    Switch* aPtr = aOwner.get();
+    Switch* bPtr = bOwner.get();
+
+    size_t led = circuit.AddComponent(std::move(ledOwner));
+    size_t gate = circuit.AddComponent(std::make_unique<AndGate>());
+    size_t a = circuit.AddComponent(std::move(aOwner));
+    size_t b = circuit.AddComponent(std::move(bOwner));
+
+    circuit.Connect(Wire{ gate, 0, led, 0 });
+    circuit.Connect(Wire{ a, 0, gate, 0 });
+    circuit.Connect(Wire{ b, 0, gate, 1 });
+
+    aPtr->Set(true);
+    bPtr->Set(true);
+    circuit.Eval();
+    check("Circuit Eval 1 AND 1 lights the LED", ledPtr->IsLit() == true);
+
+    bPtr->Set(false);
+    circuit.Eval();
+    check("Circuit Eval 1 AND 0 turns the LED off", ledPtr->IsLit() == false);
+}
+
+// XOR built from four NAND gates.
+void testCircuitXorFromNands()
+{
+    Circuit circuit;
+    auto aOwner = std::make_unique<Switch>();
+    auto bOwner = std::make_unique<Switch>();
+    auto ledOwner = std::make_unique<LED>();
+    Switch* aPtr = aOwner.get();
+    Switch* bPtr = bOwner.get();
+    LED* ledPtr = ledOwner.get();
+
+    size_t a = circuit.AddComponent(std::move(aOwner));
+    size_t b = circuit.AddComponent(std::move(bOwner));
+    size_t first = circuit.AddComponent(std::make_unique<NandGate>());
+    size_t top = circuit.AddComponent(std::make_unique<NandGate>());
+    size_t bottom = circuit.AddComponent(std::make_unique<NandGate>());
+    size_t last = circuit.AddComponent(std::make_unique<NandGate>());
+    size_t led = circuit.AddComponent(std::move(ledOwner));
+
+    circuit.Connect(Wire{ a, 0, first, 0 });
+    circuit.Connect(Wire{ b, 0, first, 1 });
+    circuit.Connect(Wire{ a, 0, top, 0 });
+    circuit.Connect(Wire{ first, 0, top, 1 });
+    circuit.Connect(Wire{ first, 0, bottom, 0 });
+    circuit.Connect(Wire{ b, 0, bottom, 1 });
+    circuit.Connect(Wire{ top, 0, last, 0 });
+    circuit.Connect(Wire{ bottom, 0, last, 1 });
+    circuit.Connect(Wire{ last, 0, led, 0 });
+
+    for (bool aValue : { false, true })
+    {
+        for (bool bValue : { false, true })
+        {
+            aPtr->Set(aValue);
+            bPtr->Set(bValue);
+            circuit.Eval();
+
+            std::string name = "XOR from NANDs " + std::to_string(aValue) + " " + std::to_string(bValue);
+            check(name, ledPtr->IsLit() == (aValue != bValue));
+        }
+    }
+}
+
+void testCircuitRejectsLoops()
+{
+    Circuit circuit;
+    auto swOwner = std::make_unique<Switch>();
+    Switch* swPtr = swOwner.get();
+
+    size_t first = circuit.AddComponent(std::make_unique<NotGate>());
+    size_t second = circuit.AddComponent(std::make_unique<NotGate>());
+    size_t sw = circuit.AddComponent(std::move(swOwner));
+
+    check("Connect rejects a gate wired to itself", !circuit.Connect(Wire{ first, 0, first, 0 }));
+
+    check("Connect accepts the first half of a loop", circuit.Connect(Wire{ first, 0, second, 0 }));
+    check("Connect rejects the wire that closes a loop", !circuit.Connect(Wire{ second, 0, first, 0 }));
+
+    // The rejected wires must be gone, so this input is still free.
+    check("Connect can reuse the input after a rejected loop", circuit.Connect(Wire{ sw, 0, first, 0 }));
+
+    swPtr->Set(true);
+    circuit.Eval();
+    check("Circuit still works after a rejected loop", circuit.GetComponent(second).GetOutput() == true);
+}
+
 int main()
 {
     testAndGate();
@@ -219,6 +315,9 @@ int main()
     testHandWiredAnd();
     testCircuitComponents();
     testCircuitConnect();
+    testCircuitEvalOrder();
+    testCircuitXorFromNands();
+    testCircuitRejectsLoops();
 
     std::cout << failedCount << " failed\n";
 
