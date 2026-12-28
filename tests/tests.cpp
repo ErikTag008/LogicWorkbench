@@ -7,6 +7,7 @@
 #include "core/Gates.h"
 #include "core/LED.h"
 #include "core/Switch.h"
+#include "core/TruthTable.h"
 
 int failedCount = 0;
 
@@ -303,6 +304,98 @@ void testCircuitRejectsLoops()
     check("Circuit still works after a rejected loop", circuit.GetComponent(second).GetOutput() == true);
 }
 
+void testTruthTableXor()
+{
+    Circuit circuit;
+    auto aOwner = std::make_unique<Switch>();
+    auto bOwner = std::make_unique<Switch>();
+    auto ledOwner = std::make_unique<LED>();
+    Switch* aPtr = aOwner.get();
+    Switch* bPtr = bOwner.get();
+    LED* ledPtr = ledOwner.get();
+
+    size_t a = circuit.AddComponent(std::move(aOwner));
+    size_t b = circuit.AddComponent(std::move(bOwner));
+    size_t gate = circuit.AddComponent(std::make_unique<XorGate>());
+    size_t led = circuit.AddComponent(std::move(ledOwner));
+
+    circuit.Connect(Wire{ a, 0, gate, 0 });
+    circuit.Connect(Wire{ b, 0, gate, 1 });
+    circuit.Connect(Wire{ gate, 0, led, 0 });
+
+    // One row per switch combination: 00, 01, 10, 11.
+    check("Truth table XOR circuit matches XOR",
+        CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { true }, { true }, { false } }));
+    check("Truth table XOR circuit does not match AND",
+        !CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { false }, { false }, { true } }));
+    check("Truth table notices when only the last row is wrong",
+        !CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { true }, { true }, { true } }));
+}
+
+// The first LED shows A AND NOT B, which changes if the switches are swapped. The second shows A.
+void testTruthTableOrder()
+{
+    Circuit circuit;
+    auto aOwner = std::make_unique<Switch>();
+    auto bOwner = std::make_unique<Switch>();
+    auto firstOwner = std::make_unique<LED>();
+    auto secondOwner = std::make_unique<LED>();
+    Switch* aPtr = aOwner.get();
+    Switch* bPtr = bOwner.get();
+    LED* firstPtr = firstOwner.get();
+    LED* secondPtr = secondOwner.get();
+
+    size_t a = circuit.AddComponent(std::move(aOwner));
+    size_t b = circuit.AddComponent(std::move(bOwner));
+    size_t notGate = circuit.AddComponent(std::make_unique<NotGate>());
+    size_t andGate = circuit.AddComponent(std::make_unique<AndGate>());
+    size_t first = circuit.AddComponent(std::move(firstOwner));
+    size_t second = circuit.AddComponent(std::move(secondOwner));
+
+    circuit.Connect(Wire{ b, 0, notGate, 0 });
+    circuit.Connect(Wire{ a, 0, andGate, 0 });
+    circuit.Connect(Wire{ notGate, 0, andGate, 1 });
+    circuit.Connect(Wire{ andGate, 0, first, 0 });
+    circuit.Connect(Wire{ a, 0, second, 0 });
+
+    check("Truth table uses the first switch as the leftmost bit",
+        CheckTruthTable(circuit, { aPtr, bPtr }, { firstPtr, secondPtr },
+            { { false, false }, { false, false }, { true, true }, { false, true } }));
+    check("Truth table checks every LED",
+        !CheckTruthTable(circuit, { aPtr, bPtr }, { firstPtr, secondPtr },
+            { { false, false }, { false, false }, { true, true }, { false, false } }));
+}
+
+void checkTableRejected(const std::string& name, const std::vector<std::vector<bool>>& expected)
+{
+    Circuit circuit;
+    auto swOwner = std::make_unique<Switch>();
+    auto ledOwner = std::make_unique<LED>();
+    Switch* swPtr = swOwner.get();
+    LED* ledPtr = ledOwner.get();
+    size_t sw = circuit.AddComponent(std::move(swOwner));
+    size_t led = circuit.AddComponent(std::move(ledOwner));
+    circuit.Connect(Wire{ sw, 0, led, 0 });
+
+    bool threw = false;
+    try
+    {
+        CheckTruthTable(circuit, { swPtr }, { ledPtr }, expected);
+    }
+    catch (const std::invalid_argument&)
+    {
+        threw = true;
+    }
+    check(name, threw);
+}
+
+void testTruthTableBadTables()
+{
+    checkTableRejected("Truth table rejects an empty table", {});
+    checkTableRejected("Truth table rejects a missing row", { { false } });
+    checkTableRejected("Truth table rejects a row with a missing output", { { false }, {} });
+}
+
 int main()
 {
     testAndGate();
@@ -318,6 +411,9 @@ int main()
     testCircuitEvalOrder();
     testCircuitXorFromNands();
     testCircuitRejectsLoops();
+    testTruthTableXor();
+    testTruthTableOrder();
+    testTruthTableBadTables();
 
     std::cout << failedCount << " failed\n";
 

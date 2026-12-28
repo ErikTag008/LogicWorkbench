@@ -22,6 +22,7 @@ set(CORE_FILES
     src/core/Switch.cpp
     src/core/LED.cpp
     src/core/Circuit.cpp
+    src/core/TruthTable.cpp
 )
 
 # Program 1: the app.
