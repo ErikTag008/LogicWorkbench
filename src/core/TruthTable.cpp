@@ -1,7 +1,7 @@
 #include "TruthTable.h"
 #include <stdexcept>
 
-bool CheckTruthTable(Circuit& circuit, const std::vector<Switch*>& inputs, const std::vector<LED*>& outputs,
+std::optional<Mismatch> CheckTruthTable(Circuit& circuit, const std::vector<Switch*>& inputs, const std::vector<LED*>& outputs,
 	const std::vector<std::vector<bool>>& expected)
 {
 	if (expected.size() != size_t{1} << inputs.size())
@@ -25,9 +25,8 @@ bool CheckTruthTable(Circuit& circuit, const std::vector<Switch*>& inputs, const
 
 		for (size_t i = 0; i < outputs.size(); ++i)
 		{
-			if (expected[row][i] != outputs[i]->IsLit())
-				return false;
+			if (expected[row][i] != outputs[i]->IsLit()) return Mismatch{row, i};
 		}
 	}
-	return true;
+	return std::nullopt;
 }

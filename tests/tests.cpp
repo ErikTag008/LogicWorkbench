@@ -1,5 +1,6 @@
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -304,6 +305,110 @@ void testCircuitRejectsLoops()
     check("Circuit still works after a rejected loop", circuit.GetComponent(second).GetOutput() == true);
 }
 
+void testCircuitDisconnect()
+{
+    Circuit circuit;
+    size_t sw = circuit.AddComponent(std::make_unique<Switch>());
+    size_t first = circuit.AddComponent(std::make_unique<NotGate>());
+    size_t second = circuit.AddComponent(std::make_unique<NotGate>());
+    Wire swToFirst{ sw, 0, first, 0 };
+    Wire firstToSecond{ first, 0, second, 0 };
+    circuit.Connect(swToFirst);
+    circuit.Connect(firstToSecond);
+
+    circuit.Eval();
+    check("Second NOT gives 0 while wired", circuit.GetComponent(second).GetOutput() == false);
+
+    check("Disconnect removes a wire", circuit.Disconnect(firstToSecond));
+    check("Disconnect rejects a wire that is not there", !circuit.Disconnect(firstToSecond));
+    check("Disconnect keeps the other wire", circuit.GetWires() == std::vector<Wire>{ swToFirst });
+
+    circuit.Eval();
+    check("Disconnect resets the input to 0", circuit.GetComponent(second).GetOutput() == true);
+    check("Connect can reuse a disconnected input", circuit.Connect(firstToSecond));
+}
+
+// Switch -> NOT -> NOT -> LED. Removing the first NOT leaves an empty slot in the middle.
+void testCircuitRemoveAndRestore()
+{
+    Circuit circuit;
+    auto swOwner = std::make_unique<Switch>();
+    auto ledOwner = std::make_unique<LED>();
+    Switch* swPtr = swOwner.get();
+    LED* ledPtr = ledOwner.get();
+    size_t sw = circuit.AddComponent(std::move(swOwner));
+    size_t first = circuit.AddComponent(std::make_unique<NotGate>());
+    size_t second = circuit.AddComponent(std::make_unique<NotGate>());
+    size_t led = circuit.AddComponent(std::move(ledOwner));
+    circuit.Connect(Wire{ sw, 0, first, 0 });
+    circuit.Connect(Wire{ first, 0, second, 0 });
+    circuit.Connect(Wire{ second, 0, led, 0 });
+
+    swPtr->Set(true);
+    circuit.Eval();
+    check("Two NOTs pass 1 through", ledPtr->IsLit() == true);
+    swPtr->Set(false);
+    circuit.Eval();
+
+    RemovedComponent removed = circuit.RemoveComponent(first);
+    check("Remove empties the slot", !circuit.HasComponent(first));
+    check("Remove lowers the component count", circuit.GetComponentCount() == 3);
+    check("Remove keeps the slot count", circuit.GetSlotCount() == 4);
+    check("Remove takes only the touching wires",
+        removed.wires.size() == 2 && circuit.GetWires() == std::vector<Wire>{ Wire{ second, 0, led, 0 } });
+    check("Remove keeps other indices", &circuit.GetComponent(led) == ledPtr);
+    check("Connect rejects an empty slot", !circuit.Connect(Wire{ sw, 0, first, 0 }));
+
+    circuit.Eval();
+    check("Circuit works around an empty slot", ledPtr->IsLit() == true);
+    check("Connect still works next to an empty slot", circuit.Connect(Wire{ sw, 0, second, 0 }));
+    circuit.Disconnect(Wire{ sw, 0, second, 0 });
+
+    size_t added = circuit.AddComponent(std::make_unique<AndGate>());
+    check("Add does not reuse the empty slot", added == 4);
+
+    circuit.RestoreComponent(std::move(removed));
+    check("Restore puts the component back in its slot", circuit.HasComponent(first));
+    check("Restore puts the wires back", circuit.GetWires().size() == 3);
+    circuit.Eval();
+    check("Restored circuit gives 0 for 0", ledPtr->IsLit() == false);
+    swPtr->Set(true);
+    circuit.Eval();
+    check("Restored circuit gives 1 for 1", ledPtr->IsLit() == true);
+}
+
+void testCircuitBadRemoves()
+{
+    Circuit circuit;
+    size_t gate = circuit.AddComponent(std::make_unique<NotGate>());
+    RemovedComponent removed = circuit.RemoveComponent(gate);
+
+    int throwCount = 0;
+    try { circuit.RemoveComponent(gate); }
+    catch (const std::invalid_argument&) { ++throwCount; }
+    try { circuit.RemoveComponent(99); }
+    catch (const std::invalid_argument&) { ++throwCount; }
+    try { circuit.GetComponent(gate); }
+    catch (const std::invalid_argument&) { ++throwCount; }
+    check("Remove and GetComponent reject empty and missing slots", throwCount == 3);
+
+    circuit.RestoreComponent(std::move(removed));
+    RemovedComponent duplicate;
+    duplicate.index = gate;
+    duplicate.component = std::make_unique<NotGate>();
+    bool threw = false;
+    try { circuit.RestoreComponent(std::move(duplicate)); }
+    catch (const std::invalid_argument&) { threw = true; }
+    check("Restore rejects a slot that is in use", threw);
+}
+
+// Checks that the mismatch exists and points at the right row and LED.
+void checkMismatch(const std::string& name, const std::optional<Mismatch>& mismatch,
+    size_t row, size_t output)
+{
+    check(name, mismatch.has_value() && mismatch->row == row && mismatch->output == output);
+}
+
 void testTruthTableXor()
 {
     Circuit circuit;
@@ -325,11 +430,11 @@ void testTruthTableXor()
 
     // One row per switch combination: 00, 01, 10, 11.
     check("Truth table XOR circuit matches XOR",
-        CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { true }, { true }, { false } }));
-    check("Truth table XOR circuit does not match AND",
-        !CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { false }, { false }, { true } }));
-    check("Truth table notices when only the last row is wrong",
-        !CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { true }, { true }, { true } }));
+        CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { true }, { true }, { false } }) == std::nullopt);
+    checkMismatch("Truth table reports the first wrong row",
+        CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { false }, { false }, { true } }), 1, 0);
+    checkMismatch("Truth table notices when only the last row is wrong",
+        CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { true }, { true }, { true } }), 3, 0);
 }
 
 // The first LED shows A AND NOT B, which changes if the switches are swapped. The second shows A.
@@ -360,10 +465,10 @@ void testTruthTableOrder()
 
     check("Truth table uses the first switch as the leftmost bit",
         CheckTruthTable(circuit, { aPtr, bPtr }, { firstPtr, secondPtr },
-            { { false, false }, { false, false }, { true, true }, { false, true } }));
-    check("Truth table checks every LED",
-        !CheckTruthTable(circuit, { aPtr, bPtr }, { firstPtr, secondPtr },
-            { { false, false }, { false, false }, { true, true }, { false, false } }));
+            { { false, false }, { false, false }, { true, true }, { false, true } }) == std::nullopt);
+    checkMismatch("Truth table reports which LED is wrong",
+        CheckTruthTable(circuit, { aPtr, bPtr }, { firstPtr, secondPtr },
+            { { false, false }, { false, false }, { true, true }, { false, false } }), 3, 1);
 }
 
 void checkTableRejected(const std::string& name, const std::vector<std::vector<bool>>& expected)
@@ -411,6 +516,9 @@ int main()
     testCircuitEvalOrder();
     testCircuitXorFromNands();
     testCircuitRejectsLoops();
+    testCircuitDisconnect();
+    testCircuitRemoveAndRestore();
+    testCircuitBadRemoves();
     testTruthTableXor();
     testTruthTableOrder();
     testTruthTableBadTables();

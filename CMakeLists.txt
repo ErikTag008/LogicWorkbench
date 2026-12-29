@@ -1,11 +1,45 @@
 # CMake reads this file and generates the Visual Studio project from it.
 cmake_minimum_required(VERSION 3.24)
-project(LogicWorkbench LANGUAGES CXX)
+# SDL is written in C, so we need C as well as C++.
+project(LogicWorkbench LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Turn on extra compiler warnings.
+# Download the libraries the first time CMake runs (this needs internet).
+# SDL opens the window and reads the mouse and keyboard. Dear ImGui draws the UI.
+include(FetchContent)
+
+# Build SDL into our .exe, so there is no SDL3.dll to copy around.
+set(SDL_SHARED OFF)
+set(SDL_STATIC ON)
+set(SDL_TEST_LIBRARY OFF)
+
+FetchContent_Declare(SDL3
+    URL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.22.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP OFF
+)
+FetchContent_Declare(imgui
+    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP OFF
+)
+FetchContent_MakeAvailable(SDL3 imgui)
+
+# ImGui has no CMakeLists.txt of its own, so we list its files here.
+# The two "backends" connect ImGui to SDL: one for input, one for drawing.
+add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp
+)
+target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_link_libraries(imgui PUBLIC SDL3::SDL3)
+
+# Turn on extra compiler warnings. This comes after the libraries,
+# so it only affects our own code.
 if(MSVC)
     add_compile_options(/W4)
 else()
@@ -27,8 +61,10 @@ set(CORE_FILES
 
 # Program 1: the app.
 add_executable(logic_workbench src/app/main.cpp ${CORE_FILES})
+target_link_libraries(logic_workbench imgui)
 
 # Program 2: the tests. It uses the same core files, but has its own main().
+# It does not link SDL or ImGui, so src/core can't depend on them by accident.
 add_executable(logic_tests tests/tests.cpp ${CORE_FILES})
 
 # Lets Visual Studio and GitHub run the tests.

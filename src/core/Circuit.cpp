@@ -1,6 +1,8 @@
 #include "Circuit.h"
+#include <algorithm>
 #include <queue>
 #include <stdexcept>
+#include <utility>
 
 
 bool Circuit::FindEvalOrder(std::vector<size_t>& order) const
@@ -16,7 +18,7 @@ bool Circuit::FindEvalOrder(std::vector<size_t>& order) const
 	std::queue<size_t> ready;
 	for (size_t i = 0; i < waiting.size(); ++i)
 	{
-		if (waiting.at(i) == 0) ready.push(i);
+		if (HasComponent(i) && waiting.at(i) == 0) ready.push(i);
 	}
 
 	while (!ready.empty())
@@ -35,7 +37,7 @@ bool Circuit::FindEvalOrder(std::vector<size_t>& order) const
 		}
 	}
 
-	return order.size() == m_components.size();
+	return order.size() == GetComponentCount();
 }
 
 size_t Circuit::AddComponent(std::unique_ptr<Component> component)
@@ -45,10 +47,42 @@ size_t Circuit::AddComponent(std::unique_ptr<Component> component)
 	return m_components.size() - 1;
 }
 
+RemovedComponent Circuit::RemoveComponent(size_t index)
+{
+	if (!HasComponent(index)) throw std::invalid_argument("RemoveComponent: No component at this index");
+
+	RemovedComponent removed;
+	removed.index = index;
+	for (const auto& wire : m_wires)
+	{
+		if (wire.from_component_index == index || wire.to_component_index == index)
+			removed.wires.push_back(wire);
+	}
+	for (const auto& wire : removed.wires)
+	{
+		Disconnect(wire);
+	}
+
+	removed.component = std::move(m_components.at(index));  // leaves the slot null
+	return removed;
+}
+
+void Circuit::RestoreComponent(RemovedComponent removed)
+{
+	if (removed.component == nullptr) throw std::invalid_argument("RestoreComponent: Component was null");
+	if (removed.index >= m_components.size() || HasComponent(removed.index))
+		throw std::invalid_argument("RestoreComponent: Slot is not empty");
+
+	m_components.at(removed.index) = std::move(removed.component);
+	for (const auto& wire : removed.wires)
+	{
+		if (!Connect(wire)) throw std::logic_error("RestoreComponent: A wire no longer fits");
+	}
+}
+
 bool Circuit::Connect(const Wire& wire)
 {
-	size_t component_count = GetComponentCount();
-	if (wire.from_component_index >= component_count || wire.to_component_index >= component_count)
+	if (!HasComponent(wire.from_component_index) || !HasComponent(wire.to_component_index))
 		return false;
 	if (wire.from_component_pin_index >= m_components.at(wire.from_component_index)->GetOutputCount() ||
 		wire.to_component_pin_index >= m_components.at(wire.to_component_index)->GetInputCount())
@@ -66,6 +100,17 @@ bool Circuit::Connect(const Wire& wire)
 	}
 	return true;
 
+}
+
+bool Circuit::Disconnect(const Wire& wire)
+{
+	auto found = std::find(m_wires.begin(), m_wires.end(), wire);
+	if (found == m_wires.end()) return false;
+
+	// Components remember their inputs, so an unplugged input must go back to 0.
+	m_components.at(wire.to_component_index)->SetInput(wire.to_component_pin_index, false);
+	m_wires.erase(found);
+	return true;
 }
 
 void Circuit::Eval()
@@ -93,10 +138,31 @@ void Circuit::Eval()
 
 Component& Circuit::GetComponent(size_t index)
 {
+	if (!HasComponent(index)) throw std::invalid_argument("GetComponent: No component at this index");
 	return *m_components.at(index);
+}
+
+bool Circuit::HasComponent(size_t index) const
+{
+	return index < m_components.size() && m_components.at(index) != nullptr;
 }
 
 size_t Circuit::GetComponentCount() const
 {
+	size_t count = 0;
+	for (const auto& component : m_components)
+	{
+		if (component != nullptr) ++count;
+	}
+	return count;
+}
+
+size_t Circuit::GetSlotCount() const
+{
 	return m_components.size();
+}
+
+const std::vector<Wire>& Circuit::GetWires() const
+{
+	return m_wires;
 }
