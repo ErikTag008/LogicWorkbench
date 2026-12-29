@@ -60,7 +60,10 @@ set(CORE_FILES
 )
 
 # Program 1: the app.
-add_executable(logic_workbench src/app/main.cpp ${CORE_FILES})
+add_executable(logic_workbench 
+    src/app/main.cpp 
+    src/app/Editor.cpp
+    ${CORE_FILES})
 target_link_libraries(logic_workbench imgui)
 
 # Program 2: the tests. It uses the same core files, but has its own main().

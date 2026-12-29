@@ -4,6 +4,7 @@
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
 #include <iostream>
+#include "Editor.h"
 
 int main(int, char*[])
 {
@@ -27,6 +28,7 @@ int main(int, char*[])
 	ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
 	ImGui_ImplSDLRenderer3_Init(renderer);
 
+	Editor editor;
 	bool running = true;
 	while (running)
 	{
@@ -43,7 +45,7 @@ int main(int, char*[])
 		ImGui_ImplSDL3_NewFrame();
 		ImGui::NewFrame();
 
-		// The editor's UI code goes here.
+		editor.Draw();
 
 		// 3. Draw: clear the window, draw the UI, show the result.
 		ImGui::Render();
