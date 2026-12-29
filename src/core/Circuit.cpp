@@ -63,7 +63,7 @@ RemovedComponent Circuit::RemoveComponent(size_t index)
 		Disconnect(wire);
 	}
 
-	removed.component = std::move(m_components.at(index));  // leaves the slot null
+	removed.component = std::move(m_components.at(index));
 	return removed;
 }
 
@@ -107,7 +107,6 @@ bool Circuit::Disconnect(const Wire& wire)
 	auto found = std::find(m_wires.begin(), m_wires.end(), wire);
 	if (found == m_wires.end()) return false;
 
-	// Components remember their inputs, so an unplugged input must go back to 0.
 	m_components.at(wire.to_component_index)->SetInput(wire.to_component_pin_index, false);
 	m_wires.erase(found);
 	return true;

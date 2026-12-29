@@ -130,8 +130,7 @@ void testLED()
     check("LED input 0 is unlit", led.IsLit() == false);
 }
 
-// Two switches -> AND -> LED, wired by hand.
-// Each SetInput(..., GetOutput(...)) line is a wire.
+
 void testHandWiredAnd()
 {
     Switch a;
@@ -168,7 +167,7 @@ void testCircuitComponents()
     Circuit circuit;
 
     auto sw = std::make_unique<Switch>();
-    Component* swPtr = sw.get();  // non-owning, the circuit takes ownership below
+    Component* swPtr = sw.get();  
 
     size_t swIndex = circuit.AddComponent(std::move(sw));
     size_t gateIndex = circuit.AddComponent(std::make_unique<AndGate>());
@@ -196,7 +195,6 @@ void testCircuitConnect()
     size_t gate = circuit.AddComponent(std::make_unique<AndGate>());
     size_t led = circuit.AddComponent(std::make_unique<LED>());
 
-    // Wire order: from component, from pin, to component, to pin.
     check("Connect rejects a missing source", !circuit.Connect(Wire{ 99, 0, gate, 0 }));
     check("Connect rejects a missing target", !circuit.Connect(Wire{ a, 0, 99, 0 }));
     check("Connect rejects a bad output pin", !circuit.Connect(Wire{ a, 1, gate, 0 }));
@@ -209,14 +207,13 @@ void testCircuitConnect()
     check("Connect lets one output feed another component", circuit.Connect(Wire{ a, 0, led, 0 }));
 }
 
-// The LED is added first and the switches last, so evaluating in index order would fail.
 void testCircuitEvalOrder()
 {
     Circuit circuit;
     auto ledOwner = std::make_unique<LED>();
     auto aOwner = std::make_unique<Switch>();
     auto bOwner = std::make_unique<Switch>();
-    LED* ledPtr = ledOwner.get();  // non-owning, the circuit takes ownership below
+    LED* ledPtr = ledOwner.get();  
     Switch* aPtr = aOwner.get();
     Switch* bPtr = bOwner.get();
 
@@ -239,7 +236,6 @@ void testCircuitEvalOrder()
     check("Circuit Eval 1 AND 0 turns the LED off", ledPtr->IsLit() == false);
 }
 
-// XOR built from four NAND gates.
 void testCircuitXorFromNands()
 {
     Circuit circuit;
@@ -297,7 +293,6 @@ void testCircuitRejectsLoops()
     check("Connect accepts the first half of a loop", circuit.Connect(Wire{ first, 0, second, 0 }));
     check("Connect rejects the wire that closes a loop", !circuit.Connect(Wire{ second, 0, first, 0 }));
 
-    // The rejected wires must be gone, so this input is still free.
     check("Connect can reuse the input after a rejected loop", circuit.Connect(Wire{ sw, 0, first, 0 }));
 
     swPtr->Set(true);
@@ -328,7 +323,6 @@ void testCircuitDisconnect()
     check("Connect can reuse a disconnected input", circuit.Connect(firstToSecond));
 }
 
-// Switch -> NOT -> NOT -> LED. Removing the first NOT leaves an empty slot in the middle.
 void testCircuitRemoveAndRestore()
 {
     Circuit circuit;
@@ -402,7 +396,6 @@ void testCircuitBadRemoves()
     check("Restore rejects a slot that is in use", threw);
 }
 
-// Checks that the mismatch exists and points at the right row and LED.
 void checkMismatch(const std::string& name, const std::optional<Mismatch>& mismatch,
     size_t row, size_t output)
 {
@@ -428,7 +421,6 @@ void testTruthTableXor()
     circuit.Connect(Wire{ b, 0, gate, 1 });
     circuit.Connect(Wire{ gate, 0, led, 0 });
 
-    // One row per switch combination: 00, 01, 10, 11.
     check("Truth table XOR circuit matches XOR",
         CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { true }, { true }, { false } }) == std::nullopt);
     checkMismatch("Truth table reports the first wrong row",
@@ -437,7 +429,6 @@ void testTruthTableXor()
         CheckTruthTable(circuit, { aPtr, bPtr }, { ledPtr }, { { false }, { true }, { true }, { true } }), 3, 0);
 }
 
-// The first LED shows A AND NOT B, which changes if the switches are swapped. The second shows A.
 void testTruthTableOrder()
 {
     Circuit circuit;
@@ -525,6 +516,5 @@ int main()
 
     std::cout << failedCount << " failed\n";
 
-    // Returning anything except 0 tells Visual Studio and GitHub that the tests failed.
     return failedCount == 0 ? 0 : 1;
 }

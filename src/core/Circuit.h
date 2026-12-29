@@ -15,7 +15,6 @@ struct RemovedComponent
 class Circuit
 {
 private:
-	// A removed component leaves an empty (null) slot, so the other indices never change.
 	std::vector<std::unique_ptr<Component>> m_components;
 	std::vector<Wire> m_wires;
 	bool FindEvalOrder(std::vector<size_t>& order) const;
@@ -28,7 +27,7 @@ public:
 	void Eval();
 	Component& GetComponent(size_t index);
 	bool HasComponent(size_t index) const;
-	size_t GetComponentCount() const;  // components that exist
-	size_t GetSlotCount() const;       // including empty slots, use this to loop over indices
+	size_t GetComponentCount() const;  
+	size_t GetSlotCount() const;       
 	const std::vector<Wire>& GetWires() const;
 };
