@@ -43,6 +43,29 @@ namespace
 	constexpr float FixedNodeSpacing = 90.0f;
 	constexpr float LabelHeight = 20.0f;
 
+	ImVec2 GetSizeForPins(size_t pinCount)
+	{
+		return ImVec2(NodeWidth, std::max(NodeMinHeight, PinSpacing * static_cast<float>(pinCount + 1)));
+	}
+
+	void DrawPart(ImDrawList* drawList, ComponentType type, ImVec2 topLeft, ImVec2 size,
+		const std::vector<bool>& inputs, bool output)
+	{
+		const ImVec2 center = Add(topLeft, ImVec2(size.x * 0.5f, size.y * 0.5f));
+		if (type == ComponentType::Switch)
+		{
+			drawList->AddLine(center, ImVec2(topLeft.x + size.x, center.y), output ? Theme::On : Theme::Off, WireThickness);
+			DrawToggle(drawList, center, ImVec2(ToggleWidth, ToggleHeight), output);
+		}
+		else if (type == ComponentType::LED)
+		{
+			const bool isOn = inputs.at(0);
+			drawList->AddLine(ImVec2(topLeft.x, center.y), center, isOn ? Theme::On : Theme::Off, WireThickness);
+			DrawLed(drawList, center, LedRadius, isOn);
+		}
+		else DrawGate(drawList, type, topLeft, size, inputs, output);
+	}
+
 	float DistanceSquared(ImVec2 a, ImVec2 b)
 	{
 		const ImVec2 d = Subtract(a, b);
@@ -137,10 +160,22 @@ void Editor::AddFixedNode(std::unique_ptr<Component> component, const Node& node
 	m_nodes.push_back(node);
 }
 
-void Editor::AddComponent(ComponentType type)
+void Editor::SpawnComponent(ComponentType type)
 {
 	const float offset = 20.0f * static_cast<float>(m_nodes.size() % 10);
-	Node componentNode{ type, ImVec2{ NewNodeX + offset, NewNodeY + offset }, "" };
+	AddComponent(type, ImVec2(NewNodeX + offset, NewNodeY + offset));
+}
+
+void Editor::DropComponent(ComponentType type, ImVec2 mouse)
+{
+	const ImVec2 size = GetSizeForPins(GetNewInputCount(type));
+	AddComponent(type, Subtract(mouse, ImVec2(size.x * 0.5f, size.y * 0.5f)));
+	KeepInsideCanvas(m_nodes.size() - 1);
+}
+
+void Editor::AddComponent(ComponentType type, ImVec2 position)
+{
+	Node componentNode{ type, position, "" };
 	const size_t index = m_circuit.GetSlotCount();
 	m_history.Run(std::make_unique<AddComponentCommand>(m_circuit,
 		CreateComponent(type, static_cast<size_t>(m_gateInputCount))));
@@ -153,7 +188,7 @@ ImVec2 Editor::GetNodeSize(size_t node) const
 {
 	const Component& component = m_circuit.GetComponent(node);
 	const size_t pinCount = std::max(component.GetInputCount(), component.GetOutputCount());
-	return ImVec2(NodeWidth, std::max(NodeMinHeight, PinSpacing * static_cast<float>(pinCount + 1)));
+	return GetSizeForPins(pinCount);
 }
 
 ImVec2 Editor::GetPinPosition(const Pin& pin) const
@@ -607,11 +642,9 @@ void Editor::DrawWireBeingMade(ImDrawList* drawList, ImVec2 origin, ImVec2 mouse
 void Editor::DrawNode(ImDrawList* drawList, ImVec2 origin, size_t node) const
 {
 	const Component& component = m_circuit.GetComponent(node);
-	const ComponentType type = m_nodes.at(node).type;
 	const ImVec2 size = GetNodeSize(node);
 	const ImVec2 topLeft = Add(origin, m_nodes.at(node).position);
 	const ImVec2 bottomRight = Add(topLeft, size);
-	const ImVec2 center = Add(topLeft, ImVec2(size.x * 0.5f, size.y * 0.5f));
 
 	if (m_selectedNodes.contains(node))
 	{
@@ -619,23 +652,12 @@ void Editor::DrawNode(ImDrawList* drawList, ImVec2 origin, size_t node) const
 		drawList->AddRect(topLeft, bottomRight, Theme::Selection, Theme::Rounding, SelectionThickness);
 	}
 
-	if (type == ComponentType::Switch)
-	{
-		const bool isOn = component.GetOutput();
-		drawList->AddLine(center, ImVec2(bottomRight.x, center.y), isOn ? Theme::On : Theme::Off, WireThickness);
-		DrawToggle(drawList, center, ImVec2(ToggleWidth, ToggleHeight), isOn);
-	}
-	else if (type == ComponentType::LED)
-	{
-		const bool isOn = dynamic_cast<const LED&>(component).IsLit();
-		drawList->AddLine(ImVec2(topLeft.x, center.y), center, isOn ? Theme::On : Theme::Off, WireThickness);
-		DrawLed(drawList, center, LedRadius, isOn);
-	}
-	else DrawGate(drawList, type, topLeft, size, GetInputValues(node), component.GetOutput());
+	const bool output = component.GetOutputCount() > 0 && component.GetOutput();
+	DrawPart(drawList, m_nodes.at(node).type, topLeft, size, GetInputValues(node), output);
 
 	const std::string& label = m_nodes.at(node).label;
 	const float labelWidth = ImGui::CalcTextSize(label.c_str()).x;
-	drawList->AddText(ImVec2(center.x - labelWidth * 0.5f, topLeft.y - LabelHeight), Theme::Text, label.c_str());
+	drawList->AddText(ImVec2(topLeft.x + (size.x - labelWidth) * 0.5f, topLeft.y - LabelHeight), Theme::Text, label.c_str());
 
 	DrawPins(drawList, origin, node);
 }
@@ -676,7 +698,36 @@ void Editor::DrawSelectionBox(ImDrawList* drawList, ImVec2 origin, ImVec2 mouse)
 	drawList->AddRect(topLeft, bottomRight, Theme::Selection);
 }
 
-bool Editor::ShowPaletteItem(ComponentType type) const
+size_t Editor::GetNewInputCount(ComponentType type) const
+{
+	switch (type)
+	{
+	case ComponentType::Switch: return 0;
+	case ComponentType::LED:
+	case ComponentType::NOT:	return 1;
+	default:					return static_cast<size_t>(m_gateInputCount);
+	}
+}
+
+void Editor::HandlePaletteDrag(ImVec2 mouse)
+{
+	if (!m_paletteDrag) return;
+
+	if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+	{
+		const size_t inputCount = GetNewInputCount(*m_paletteDrag);
+		const ImVec2 size = GetSizeForPins(inputCount);
+		const ImVec2 topLeft = Subtract(ImGui::GetMousePos(), ImVec2(size.x * 0.5f, size.y * 0.5f));
+		DrawPart(ImGui::GetForegroundDrawList(), *m_paletteDrag, topLeft, size, std::vector<bool>(inputCount), false);
+		return;
+	}
+
+	const bool isOnCanvas = mouse.x >= 0.0f && mouse.y >= 0.0f && mouse.x < m_canvasSize.x && mouse.y < m_canvasSize.y;
+	if (isOnCanvas) DropComponent(*m_paletteDrag, mouse);
+	m_paletteDrag.reset();
+}
+
+bool Editor::ShowPaletteItem(ComponentType type)
 {
 	const char* label = GetTypeLabel(type);
 	const ImVec2 topLeft = ImGui::GetCursorScreenPos();
@@ -687,6 +738,13 @@ bool Editor::ShowPaletteItem(ComponentType type) const
 	const bool isClicked = ImGui::Button("##Item", ImVec2(-FLT_MIN, PaletteItemHeight));
 	ImGui::PopID();
 	ImGui::PopStyleColor(2);
+
+	// Letting go on the button itself is a click, so it only becomes a drag outside it.
+	if (ImGui::IsItemActive())
+	{
+		if (ImGui::IsItemHovered()) m_paletteDrag.reset();
+		else m_paletteDrag = type;
+	}
 
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	DrawComponentIcon(drawList, type, Add(topLeft, ImVec2(10.0f, 6.0f)), ImVec2(46.0f, PaletteItemHeight - 12.0f));
@@ -704,7 +762,7 @@ void Editor::DrawPalette()
 	ImGui::SeparatorText("Components");
 	for (const ComponentType type : m_palette)
 	{
-		if (ShowPaletteItem(type)) AddComponent(type);
+		if (ShowPaletteItem(type)) SpawnComponent(type);
 	}
 
 	ImGui::SeparatorText("New gate inputs");
@@ -750,6 +808,7 @@ void Editor::DrawCanvas()
 		HandleMouse(mouse);
 		HandleKeys();
 		HandleMenu(mouse);
+		HandlePaletteDrag(mouse);
 
 		m_circuit.Eval();
 

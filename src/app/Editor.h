@@ -39,8 +39,11 @@ private:
 	std::optional<size_t> m_menuNode;
 	std::optional<Wire> m_menuWire;
 	int m_gateInputCount = 2;
+	std::optional<ComponentType> m_paletteDrag;
 
-	void AddComponent(ComponentType type);
+	void AddComponent(ComponentType type, ImVec2 position);
+	void SpawnComponent(ComponentType type);
+	void DropComponent(ComponentType type, ImVec2 mouse);
 	void AddFixedNode(std::unique_ptr<Component> component, const Node& node);
 
 	ImVec2 GetNodeSize(size_t node) const;
@@ -87,7 +90,9 @@ private:
 	void DrawPins(ImDrawList* drawList, ImVec2 origin, size_t node) const;
 	void DrawSelectionBox(ImDrawList* drawList, ImVec2 origin, ImVec2 mouse) const;
 	std::vector<bool> GetInputValues(size_t node) const;
-	bool ShowPaletteItem(ComponentType type) const;
+	bool ShowPaletteItem(ComponentType type);
+	size_t GetNewInputCount(ComponentType type) const;
+	void HandlePaletteDrag(ImVec2 mouse);
 	void DrawPalette();
 	void DrawCanvas();
 public:
