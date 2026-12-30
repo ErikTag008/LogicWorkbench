@@ -26,6 +26,7 @@ public:
 	bool Disconnect(const Wire& wire);
 	void Eval();
 	Component& GetComponent(size_t index);
+	const Component& GetComponent(size_t index) const;
 	bool HasComponent(size_t index) const;
 	size_t GetComponentCount() const;  
 	size_t GetSlotCount() const;       

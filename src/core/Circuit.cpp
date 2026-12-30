@@ -141,6 +141,12 @@ Component& Circuit::GetComponent(size_t index)
 	return *m_components.at(index);
 }
 
+const Component& Circuit::GetComponent(size_t index) const
+{
+	if (!HasComponent(index)) throw std::invalid_argument("GetComponent: No component at this index");
+	return *m_components.at(index);
+}
+
 bool Circuit::HasComponent(size_t index) const
 {
 	return index < m_components.size() && m_components.at(index) != nullptr;
