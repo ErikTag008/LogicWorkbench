@@ -117,6 +117,22 @@ bool Circuit::AddInput(size_t index)
 	return HasComponent(index) && m_components.at(index)->AddInput();
 }
 
+bool Circuit::InsertInput(size_t index, size_t pin_index)
+{
+	if (!HasComponent(index)) return false;
+	Component& component = *m_components.at(index);
+	if (pin_index > component.GetInputCount() || !component.AddInput()) return false;
+
+	for (auto& wire : m_wires)
+	{
+		if (wire.to_component_index == index && wire.to_component_pin_index >= pin_index)
+			++wire.to_component_pin_index;
+	}
+	// The old values are on the wrong inputs now. Eval sets the wired ones again.
+	for (size_t i = 0; i < component.GetInputCount(); ++i) component.SetInput(i, false);
+	return true;
+}
+
 bool Circuit::RemoveInput(size_t index, size_t pin_index)
 {
 	if (!HasComponent(index) || !m_components.at(index)->RemoveInput(pin_index)) return false;
@@ -125,7 +141,6 @@ bool Circuit::RemoveInput(size_t index, size_t pin_index)
 	{
 		return wire.to_component_index == index && wire.to_component_pin_index == pin_index;
 	});
-	// The inputs after the removed one moved up by one, so their wires must follow them.
 	for (auto& wire : m_wires)
 	{
 		if (wire.to_component_index == index && wire.to_component_pin_index > pin_index)

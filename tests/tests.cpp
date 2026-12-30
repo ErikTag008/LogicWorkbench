@@ -4,7 +4,10 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "core/Challenge.h"
 #include "core/Circuit.h"
+#include "core/CircuitCommands.h"
+#include "core/Command.h"
 #include "core/Gates.h"
 #include "core/LED.h"
 #include "core/Switch.h"
@@ -432,6 +435,95 @@ void testCircuitChangeInputs()
     check("Input changes reject a missing component", !circuit.AddInput(99) && !circuit.RemoveInput(99, 0));
 }
 
+void testCommandHistory()
+{
+    Circuit circuit;
+    CommandHistory history;
+    check("Nothing to undo or redo at first", !history.Undo() && !history.Redo());
+
+    history.Run(std::make_unique<AddComponentCommand>(circuit, std::make_unique<Switch>()));
+    history.Run(std::make_unique<AddComponentCommand>(circuit, std::make_unique<NotGate>()));
+    Wire wire{ 0, 0, 1, 0 };
+    history.Run(std::make_unique<ConnectCommand>(circuit, wire));
+    check("A rejected wire is not added to the history",
+        !history.Run(std::make_unique<ConnectCommand>(circuit, wire)));
+
+    history.Undo();
+    check("Undo removes the wire", circuit.GetWires().empty() && circuit.GetComponentCount() == 2);
+    history.Undo();
+    history.Undo();
+    check("Undo removes added components", circuit.GetComponentCount() == 0 && !history.CanUndo());
+
+    while (history.Redo()) {}
+    check("Redo brings everything back to the same slots",
+        circuit.HasComponent(0) && circuit.HasComponent(1) && circuit.GetWires() == std::vector<Wire>{ wire });
+
+    history.Run(std::make_unique<DisconnectCommand>(circuit, wire));
+    history.Undo();
+    check("Undo restores a removed wire", circuit.GetWires() == std::vector<Wire>{ wire });
+    check("The removal can be redone", history.CanRedo());
+    history.Run(std::make_unique<AddComponentCommand>(circuit, std::make_unique<LED>()));
+    check("A new command clears the redo list", !history.CanRedo());
+}
+
+void testCommandRemoveInput()
+{
+    Circuit circuit;
+    CommandHistory history;
+    size_t a = circuit.AddComponent(std::make_unique<Switch>());
+    size_t b = circuit.AddComponent(std::make_unique<Switch>());
+    size_t gate = circuit.AddComponent(std::make_unique<OrGate>(4));
+    circuit.Connect(Wire{ a, 0, gate, 1 });
+    circuit.Connect(Wire{ b, 0, gate, 2 });
+    dynamic_cast<Switch&>(circuit.GetComponent(b)).Set(true);
+    circuit.Eval();
+
+    history.Run(std::make_unique<RemoveInputCommand>(circuit, gate, 1));
+    check("RemoveInputCommand moves the later wire", circuit.GetWires() == std::vector<Wire>{ Wire{ b, 0, gate, 1 } });
+    history.Undo();
+    check("Undo puts the input and both wires back", circuit.GetComponent(gate).GetInputCount() == 4 &&
+        circuit.GetWires() == std::vector<Wire>{ Wire{ b, 0, gate, 2 }, Wire{ a, 0, gate, 1 } });
+
+    dynamic_cast<Switch&>(circuit.GetComponent(b)).Set(false);
+    circuit.Eval();
+    check("Undo leaves no old value on an input", circuit.GetComponent(gate).GetOutput() == false);
+
+    history.Run(std::make_unique<AddInputCommand>(circuit, gate));
+    history.Undo();
+    check("Undo removes an added input", circuit.GetComponent(gate).GetInputCount() == 4 && circuit.GetWires().size() == 2);
+}
+
+void testCommandGroup()
+{
+    Circuit circuit;
+    CommandHistory history;
+    size_t sw = circuit.AddComponent(std::make_unique<Switch>());
+    size_t first = circuit.AddComponent(std::make_unique<NotGate>());
+    size_t second = circuit.AddComponent(std::make_unique<NotGate>());
+    circuit.Connect(Wire{ sw, 0, first, 0 });
+    circuit.Connect(Wire{ first, 0, second, 0 });
+
+    auto group = std::make_unique<CommandGroup>();
+    group->Add(std::make_unique<RemoveComponentCommand>(circuit, first));
+    group->Add(std::make_unique<RemoveComponentCommand>(circuit, second));
+    history.Run(std::move(group));
+    check("Group removes both components", circuit.GetComponentCount() == 1 && circuit.GetWires().empty());
+    history.Undo();
+    check("One undo restores the group and its wires",
+        circuit.GetComponentCount() == 3 && circuit.GetWires().size() == 2 && !history.CanUndo());
+    history.Redo();
+    check("One redo removes the group again", circuit.GetComponentCount() == 1);
+    history.Undo();
+
+    auto failing = std::make_unique<CommandGroup>();
+    failing->Add(std::make_unique<RemoveComponentCommand>(circuit, first));
+    failing->Add(std::make_unique<RemoveComponentCommand>(circuit, 99));
+    check("A group with a failing command changes nothing", !history.Run(std::move(failing)) &&
+        circuit.GetComponentCount() == 3 && circuit.GetWires().size() == 2);
+    check("An empty group is not added to the history",
+        !history.Run(std::make_unique<CommandGroup>()) && !history.CanUndo());
+}
+
 void checkMismatch(const std::string& name, const std::optional<Mismatch>& mismatch,
     size_t row, size_t output)
 {
@@ -528,6 +620,140 @@ void testTruthTableBadTables()
     checkTableRejected("Truth table rejects a row with a missing output", { { false }, {} });
 }
 
+struct GateStep
+{
+    ComponentType type;
+    std::vector<size_t> from;
+};
+
+// Signals are numbered: first the challenge's inputs, then each gate in order.
+ChallengeResult solveChallenge(const Challenge& challenge, const std::vector<GateStep>& gates,
+    const std::vector<size_t>& outputSignals)
+{
+    Circuit circuit;
+    std::vector<Switch*> switches;
+    std::vector<LED*> leds;
+
+    for (size_t i = 0; i < challenge.inputs.size(); ++i)
+    {
+        auto sw = std::make_unique<Switch>();
+        switches.push_back(sw.get());
+        circuit.AddComponent(std::move(sw));
+    }
+    for (const GateStep& step : gates)
+    {
+        size_t gate = circuit.AddComponent(CreateComponent(step.type, step.from.size()));
+        for (size_t i = 0; i < step.from.size(); ++i) circuit.Connect(Wire{ step.from.at(i), 0, gate, i });
+    }
+    for (size_t signal : outputSignals)
+    {
+        auto led = std::make_unique<LED>();
+        leds.push_back(led.get());
+        size_t index = circuit.AddComponent(std::move(led));
+        circuit.Connect(Wire{ signal, 0, index, 0 });
+    }
+    return CheckChallenge(challenge, circuit, switches, leds);
+}
+
+void testChallengesAreValid()
+{
+    for (const Challenge& challenge : GetChallenges())
+    {
+        bool rightSize = challenge.expected.size() == size_t{ 1 } << challenge.inputs.size();
+        for (const auto& row : challenge.expected)
+        {
+            if (row.size() != challenge.outputs.size()) rightSize = false;
+        }
+        check(challenge.name + ": table has the right size", rightSize);
+        check(challenge.name + ": star limits are in order",
+            challenge.three_star_gates > 0 && challenge.three_star_gates < challenge.two_star_gates);
+        check(challenge.name + ": some gates are allowed", !challenge.allowed_gates.empty());
+    }
+}
+
+void testChallengeSolutions()
+{
+    using enum ComponentType;
+    struct Solution
+    {
+        std::vector<GateStep> gates;
+        std::vector<size_t> outputs;
+    };
+    const std::vector<Solution> solutions
+    {
+        { { { NAND, { 0, 0 } } }, { 1 } },
+        { { { NAND, { 0, 1 } }, { NAND, { 2, 2 } } }, { 3 } },
+        { { { NAND, { 0, 0 } }, { NAND, { 1, 1 } }, { NAND, { 2, 3 } } }, { 4 } },
+        { { { NAND, { 0, 1 } }, { NAND, { 0, 2 } }, { NAND, { 1, 2 } }, { NAND, { 3, 4 } } }, { 5 } },
+        { { { AND, { 0, 1 } }, { XOR, { 0, 1 } } }, { 2, 3 } },
+        { { { NOT, { 0 } }, { AND, { 3, 1 } }, { AND, { 0, 2 } }, { OR, { 4, 5 } } }, { 6 } },
+        { { { XOR, { 0, 1, 2 } }, { AND, { 0, 1 } }, { AND, { 3, 2 } }, { XOR, { 4, 5, 2 } } }, { 6, 3 } },
+        { { { XOR, { 1, 3 } }, { AND, { 1, 3 } }, { XOR, { 0, 2, 5 } }, { AND, { 0, 2 } }, { AND, { 6, 5 } },
+            { XOR, { 7, 8, 5 } } }, { 9, 6, 4 } },
+    };
+
+    const std::vector<Challenge>& challenges = GetChallenges();
+    check("Every challenge has a test solution", solutions.size() == challenges.size());
+    for (size_t i = 0; i < solutions.size() && i < challenges.size(); ++i)
+    {
+        const Challenge& challenge = challenges.at(i);
+        for (const GateStep& step : solutions.at(i).gates)
+        {
+            bool allowed = false;
+            for (ComponentType type : challenge.allowed_gates) allowed = allowed || type == step.type;
+            if (!allowed) check(challenge.name + ": solution uses only allowed gates", false);
+        }
+        const ChallengeResult result = solveChallenge(challenge, solutions.at(i).gates, solutions.at(i).outputs);
+        check(challenge.name + ": 3 stars are reachable", !result.mismatch && result.stars == 3);
+    }
+}
+
+void testChallengeStars()
+{
+    using enum ComponentType;
+    const Challenge challenge{ "Copy", "", { "A" }, { "Out" }, { { 0 }, { 1 } }, { NOT }, 2, 4 };
+    const GateStep unused{ NOT, { 0 } };
+
+    check("2 gates give 3 stars", solveChallenge(challenge, { unused, unused }, { 0 }).stars == 3);
+    check("3 gates give 2 stars", solveChallenge(challenge, { unused, unused, unused }, { 0 }).stars == 2);
+    check("4 gates give 2 stars", solveChallenge(challenge, { unused, unused, unused, unused }, { 0 }).stars == 2);
+    check("5 gates give 1 star",
+        solveChallenge(challenge, { unused, unused, unused, unused, unused }, { 0 }).stars == 1);
+
+    const ChallengeResult wrong = solveChallenge(challenge, { unused }, { 1 });
+    checkMismatch("A wrong circuit reports the mismatch", wrong.mismatch, 0, 0);
+    check("A wrong circuit gets no stars", wrong.stars == 0);
+}
+
+void testCountGates()
+{
+    Circuit circuit;
+    circuit.AddComponent(std::make_unique<Switch>());
+    circuit.AddComponent(std::make_unique<LED>());
+    check("Switches and LEDs are not gates", CountGates(circuit) == 0);
+
+    size_t gate = circuit.AddComponent(std::make_unique<AndGate>());
+    circuit.AddComponent(std::make_unique<NotGate>());
+    check("Gates are counted", CountGates(circuit) == 2);
+
+    circuit.RemoveComponent(gate);
+    check("Removed gates are not counted", CountGates(circuit) == 1);
+}
+
+void testChangeCount()
+{
+    Circuit circuit;
+    CommandHistory history;
+    history.Undo();
+    history.Run(std::make_unique<RemoveComponentCommand>(circuit, 0));
+    check("Failed actions are not changes", history.GetChangeCount() == 0);
+
+    history.Run(std::make_unique<AddComponentCommand>(circuit, std::make_unique<Switch>()));
+    history.Undo();
+    history.Redo();
+    check("Run, undo and redo each count as a change", history.GetChangeCount() == 3);
+}
+
 int main()
 {
     testAndGate();
@@ -547,9 +773,17 @@ int main()
     testCircuitRemoveAndRestore();
     testCircuitBadRemoves();
     testCircuitChangeInputs();
+    testCommandHistory();
+    testCommandRemoveInput();
+    testCommandGroup();
     testTruthTableXor();
     testTruthTableOrder();
     testTruthTableBadTables();
+    testChallengesAreValid();
+    testChallengeSolutions();
+    testChallengeStars();
+    testCountGates();
+    testChangeCount();
 
     std::cout << failedCount << " failed\n";
 

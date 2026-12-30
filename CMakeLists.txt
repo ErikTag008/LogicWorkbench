@@ -57,12 +57,20 @@ set(CORE_FILES
     src/core/LED.cpp
     src/core/Circuit.cpp
     src/core/TruthTable.cpp
+    src/core/Command.cpp
+    src/core/CircuitCommands.cpp
+    src/core/ComponentType.cpp
+    src/core/Challenge.cpp
 )
 
 # Program 1: the app.
 add_executable(logic_workbench 
     src/app/main.cpp 
     src/app/Editor.cpp
+    src/app/MoveCommand.cpp
+    src/app/Game.cpp
+    src/app/Drawing.cpp
+    src/app/Theme.cpp
     ${CORE_FILES})
 target_link_libraries(logic_workbench imgui)
 

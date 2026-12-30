@@ -1,7 +1,6 @@
 #pragma once
 #include "Component.h"
 
-// A gate whose input count can change after it is created.
 class MultiInputGate : public Component
 {
 public:

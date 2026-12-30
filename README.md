@@ -2,14 +2,16 @@
 
 A tool for learning digital logic: build circuits from gates, simulate them, and check them against a required truth table.
 
-**Status:** early development. The simulation core works and is tested. The visual editor is just starting: the app opens an empty window.
+**Status:** early development. The simulation core, the visual editor and the challenges work.
 
 ## Roadmap
 
 - [x] Simulation core: gates, inputs, outputs, wires
-- [ ] Truth table checker that reports which input fails
-- [ ] Visual editor (SDL + Dear ImGui) with undo/redo
-- [ ] Challenges, from XOR out of NANDs up to a 4-bit adder, scored by gate count
+- [x] Truth table checker that reports which input fails
+- [x] Visual editor (SDL + Dear ImGui) with undo/redo
+- [x] Challenges, from NOT out of NAND up to a 2-bit adder, scored by gate count
+- [x] UI design: menus, buttons and standard gate symbols
+- [ ] 4-bit adder challenge
 - [ ] Solved circuits become reusable components
 - [ ] Save/load
 - [ ] Verilog export

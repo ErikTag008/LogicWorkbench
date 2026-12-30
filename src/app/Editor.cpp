@@ -1,11 +1,13 @@
 #include "Editor.h"
+#include "Drawing.h"
+#include "Theme.h"
 #include <algorithm>
 #include <memory>
 #include "core/Switch.h"
 #include "core/LED.h"
+#include "core/CircuitCommands.h"
 #include "core/Component.h"
 #include "core/Gates.h"
-#include <stdexcept>
 #include <cassert>
 #include <cfloat>
 #include <cmath>
@@ -14,43 +16,32 @@
 
 namespace
 {
-	constexpr float PaletteWidth = 180.0f;
-	constexpr ImU32 CanvasColor = IM_COL32(40, 42, 48, 255);
+	constexpr float PaletteWidth = 200.0f;
+	constexpr float PaletteItemHeight = 38.0f;
 
 	constexpr float NodeWidth = 90.0f;
-	constexpr float NodeMinHeight = 50.0f;  // components with many pins are taller
-	constexpr float NodeRounding = 4.0f;
-	constexpr float NodePadding = 8.0f;  // space between the box's edge and its name
-	constexpr ImU32 NodeColor = IM_COL32(70, 90, 130, 255);
-	constexpr ImU32 SelectionColor = IM_COL32(255, 200, 80, 255);
+	constexpr float NodeMinHeight = 50.0f;
 	constexpr float SelectionThickness = 2.0f;
-	constexpr ImU32 NodeTextColor = IM_COL32(255, 255, 255, 255);
 
 	constexpr float PinSpacing = 20.0f;
-	constexpr float PinRadius = 5.0f;
-	constexpr float PinClickRadius = 9.0f;  // bigger than the pin, so it's easy to hit
-	constexpr ImU32 PinColor = IM_COL32(200, 200, 205, 255);
+	constexpr float PinRadius = 4.5f;
+	constexpr float PinClickRadius = 9.0f;
 
 	constexpr float WireThickness = 3.0f;
 	constexpr float SelectedWireThickness = 6.0f;
 	constexpr float WireClickDistance = 7.0f;
-	constexpr ImU32 OnColor = IM_COL32(90, 220, 110, 255);
-	constexpr ImU32 OffColor = IM_COL32(120, 125, 135, 255);
 
-	// The part of a switch that toggles it. The rest of its box is for dragging.
-	constexpr float ToggleWidth = 40.0f;
-	constexpr float ToggleHeight = 22.0f;
-	constexpr float LedRadius = 14.0f;
+	constexpr float ToggleWidth = 44.0f;
+	constexpr float ToggleHeight = 24.0f;
+	constexpr float LedRadius = 15.0f;
 
-	ImVec2 Add(ImVec2 a, ImVec2 b)
-	{
-		return ImVec2(a.x + b.x, a.y + b.y);
-	}
-
-	ImVec2 Subtract(ImVec2 a, ImVec2 b)
-	{
-		return ImVec2(a.x - b.x, a.y - b.y);
-	}
+	constexpr float NewNodeX = 160.0f;
+	constexpr float NewNodeY = 20.0f;
+	constexpr float FixedInputX = 30.0f;
+	constexpr float FixedOutputX = 640.0f;
+	constexpr float FixedNodeTop = 60.0f;
+	constexpr float FixedNodeSpacing = 90.0f;
+	constexpr float LabelHeight = 20.0f;
 
 	float DistanceSquared(ImVec2 a, ImVec2 b)
 	{
@@ -58,21 +49,6 @@ namespace
 		return d.x * d.x + d.y * d.y;
 	}
 
-	// How far a wire's control points are from its ends. A wire leaves the output pin
-	// going right and arrives at the input pin from the left.
-	float GetWireBend(ImVec2 from, ImVec2 to)
-	{
-		return std::max(30.0f, std::abs(to.x - from.x) * 0.5f);
-	}
-
-	void DrawWireCurve(ImDrawList* drawList, ImVec2 from, ImVec2 to, ImU32 color, float thickness = WireThickness)
-	{
-		const float bend = GetWireBend(from, to);
-		drawList->AddBezierCubic(from, ImVec2(from.x + bend, from.y), ImVec2(to.x - bend, to.y), to,
-			color, thickness);
-	}
-
-	// A point on the same curve that DrawWireCurve draws. t goes from 0 (from) to 1 (to).
 	ImVec2 GetWirePoint(ImVec2 from, ImVec2 to, float t)
 	{
 		const float bend = GetWireBend(from, to);
@@ -96,7 +72,6 @@ namespace
 		return DistanceSquared(point, ImVec2(start.x + line.x * t, start.y + line.y * t));
 	}
 
-	// Checks the curve as a chain of short straight lines.
 	bool IsOnWireCurve(ImVec2 position, ImVec2 from, ImVec2 to)
 	{
 		constexpr int segmentCount = 32;
@@ -112,45 +87,65 @@ namespace
 	}
 }
 
+Editor::Editor()
+	: m_palette{ ComponentType::Switch, ComponentType::LED, ComponentType::AND, ComponentType::OR,
+		ComponentType::NOT, ComponentType::XOR, ComponentType::NAND } {}
+
+Editor::Editor(const Challenge& challenge) : m_palette(challenge.allowed_gates)
+{
+	for (size_t i = 0; i < challenge.inputs.size(); ++i)
+	{
+		auto input = std::make_unique<Switch>();
+		m_challengeInputs.push_back(input.get());
+		const ImVec2 position(FixedInputX, FixedNodeTop + FixedNodeSpacing * static_cast<float>(i));
+		AddFixedNode(std::move(input), Node{ ComponentType::Switch, position, challenge.inputs.at(i), true });
+	}
+	for (size_t i = 0; i < challenge.outputs.size(); ++i)
+	{
+		auto output = std::make_unique<LED>();
+		m_challengeOutputs.push_back(output.get());
+		const ImVec2 position(FixedOutputX, FixedNodeTop + FixedNodeSpacing * static_cast<float>(i));
+		AddFixedNode(std::move(output), Node{ ComponentType::LED, position, challenge.outputs.at(i), true });
+	}
+}
+
 void Editor::Draw()
 {
-	// One ImGui window that always fills the whole SDL window.
-	const ImGuiViewport* viewport = ImGui::GetMainViewport();
-	ImGui::SetNextWindowPos(viewport->WorkPos);
-	ImGui::SetNextWindowSize(viewport->WorkSize);
-
-	ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
-		| ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
-	ImGui::Begin("Editor", nullptr, flags);
-
 	DrawPalette();
-	ImGui::SameLine();  // put the canvas beside the palette, not below it
+	ImGui::SameLine();
 	DrawCanvas();
+}
 
-	ImGui::End();
+ChallengeResult Editor::Check(const Challenge& challenge)
+{
+	return CheckChallenge(challenge, m_circuit, m_challengeInputs, m_challengeOutputs);
+}
+
+size_t Editor::GetGateCount() const
+{
+	return CountGates(m_circuit);
+}
+
+size_t Editor::GetChangeCount() const
+{
+	return m_history.GetChangeCount();
+}
+
+void Editor::AddFixedNode(std::unique_ptr<Component> component, const Node& node)
+{
+	m_circuit.AddComponent(std::move(component));
+	m_nodes.push_back(node);
 }
 
 void Editor::AddComponent(ComponentType type)
 {
-	const size_t inputCount = static_cast<size_t>(m_gateInputCount);
-	std::unique_ptr<Component> newComponent;
-	switch (type)
-	{
-	case ComponentType::Switch: newComponent = std::make_unique<Switch>(); break;
-	case ComponentType::LED:	newComponent = std::make_unique<LED>(); break;
-	case ComponentType::NOT:	newComponent = std::make_unique<NotGate>(); break;
-	case ComponentType::AND:	newComponent = std::make_unique<AndGate>(inputCount); break;
-	case ComponentType::NAND:	newComponent = std::make_unique<NandGate>(inputCount); break;
-	case ComponentType::OR:		newComponent = std::make_unique<OrGate>(inputCount); break;
-	case ComponentType::XOR:	newComponent = std::make_unique<XorGate>(inputCount); break;
-	default: throw std::invalid_argument("The Component Type was not found."); break;
-	}
-	// Place new boxes in a staircase so they don't cover each other.
 	const float offset = 20.0f * static_cast<float>(m_nodes.size() % 10);
-	Node componentNode{ type, ImVec2{ offset, offset } };
-	const size_t index = m_circuit.AddComponent(std::move(newComponent));
+	Node componentNode{ type, ImVec2{ NewNodeX + offset, NewNodeY + offset }, "" };
+	const size_t index = m_circuit.GetSlotCount();
+	m_history.Run(std::make_unique<AddComponentCommand>(m_circuit,
+		CreateComponent(type, static_cast<size_t>(m_gateInputCount))));
 	m_nodes.push_back(componentNode);
-	assert(index == m_nodes.size() - 1);
+	assert(m_nodes.size() == m_circuit.GetSlotCount());
 	SelectNode(index);
 }
 
@@ -168,7 +163,6 @@ ImVec2 Editor::GetPinPosition(const Pin& pin) const
 	const ImVec2 topLeft = m_nodes.at(pin.node).position;
 	const ImVec2 size = GetNodeSize(pin.node);
 
-	// n pins split the edge into n + 1 equal gaps.
 	const float gap = size.y / static_cast<float>(pinCount + 1);
 	const float x = pin.isOutput ? topLeft.x + size.x : topLeft.x;
 	return ImVec2(x, topLeft.y + gap * static_cast<float>(pin.index + 1));
@@ -192,7 +186,6 @@ bool Editor::IsOnToggle(size_t node, ImVec2 position) const
 
 std::optional<size_t> Editor::FindNodeAt(ImVec2 position) const
 {
-	// Go backwards: later boxes are drawn on top, so they should be found first.
 	for (size_t i = m_nodes.size(); i-- > 0; )
 	{
 		if (m_circuit.HasComponent(i) && IsOnNode(i, position)) return i;
@@ -217,7 +210,7 @@ std::optional<Editor::Pin> Editor::FindPinAt(ImVec2 position) const
 					return pin;
 			}
 		}
-		if (IsOnNode(i, position)) return std::nullopt;  // this box covers any pins below it
+		if (IsOnNode(i, position)) return std::nullopt;
 	}
 	return std::nullopt;
 }
@@ -247,68 +240,131 @@ std::vector<Wire> Editor::FindWiresOn(const Pin& pin) const
 	return found;
 }
 
-std::optional<size_t> Editor::FindFreeInput(size_t node) const
-{
-	for (size_t i = m_circuit.GetComponent(node).GetInputCount(); i-- > 0; )
-	{
-		if (FindWiresOn(Pin{ node, i, false }).empty()) return i;
-	}
-	return std::nullopt;
-}
-
 // Must be called right after the canvas's InvisibleButton: IsItem...() asks about the last item.
 void Editor::HandleMouse(ImVec2 mouse)
 {
-	if (ImGui::IsItemActivated()) StartMouseAction(mouse);  // the button was pressed this frame
+	if (ImGui::IsItemActivated()) StartMouseAction(mouse);
 
 	if (ImGui::IsItemActive())
 	{
-		if (m_draggedNode) DragNode(mouse);
+		if (!m_dragStart.empty()) DragNodes(mouse);
+		if (m_isBoxSelecting) UpdateBoxSelection(mouse);
 	}
-	else  // the button is up
-	{
-		if (m_wireStart)
-		{
-			if (const std::optional<Pin> end = FindPinAt(mouse)) ConnectPins(*m_wireStart, *end);
-		}
-		m_draggedNode.reset();
-		m_wireStart.reset();
-	}
+	else FinishMouseAction(mouse);
 }
 
-// What a press does depends on what is under the mouse: a pin, a switch's toggle, a box, or a wire.
 void Editor::StartMouseAction(ImVec2 mouse)
 {
 	m_wireStart = FindPinAt(mouse);
 	if (m_wireStart) return;
 
-	ClearSelection();
-	const std::optional<size_t> node = FindNodeAt(mouse);
-	if (!node)
-	{
-		if (const std::optional<Wire> wire = FindWireAt(mouse)) SelectWire(*wire);
-		return;
-	}
-	SelectNode(*node);
-
-	Switch* clickedSwitch = dynamic_cast<Switch*>(&m_circuit.GetComponent(*node));
-	if (clickedSwitch != nullptr && IsOnToggle(*node, mouse))
-	{
-		clickedSwitch->Toggle();
-		return;
-	}
-
-	m_draggedNode = node;
-	m_grabOffset = Subtract(mouse, m_nodes.at(*node).position);
+	const bool isAdding = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift;
+	if (const std::optional<size_t> node = FindNodeAt(mouse)) PressNode(*node, mouse, isAdding);
+	else PressEmptyCanvas(mouse, isAdding);
 }
 
-void Editor::DragNode(ImVec2 mouse)
+void Editor::PressNode(size_t node, ImVec2 mouse, bool isAdding)
 {
-	m_nodes.at(*m_draggedNode).position = Subtract(mouse, m_grabOffset);
-	KeepInsideCanvas(*m_draggedNode);
+	if (isAdding)
+	{
+		m_selectedWire.reset();
+		if (m_selectedNodes.erase(node) > 0) return;
+		m_selectedNodes.insert(node);
+	}
+	else
+	{
+		Switch* clickedSwitch = dynamic_cast<Switch*>(&m_circuit.GetComponent(node));
+		if (clickedSwitch != nullptr && IsOnToggle(node, mouse))
+		{
+			SelectNode(node);
+			clickedSwitch->Toggle();
+			return;
+		}
+		if (!m_selectedNodes.contains(node)) SelectNode(node);
+		m_pressedNode = node;
+	}
+	StartDragging(mouse);
 }
 
-// Keeps the whole box visible, so it can't get lost.
+void Editor::PressEmptyCanvas(ImVec2 mouse, bool isAdding)
+{
+	if (const std::optional<Wire> wire = FindWireAt(mouse))
+	{
+		SelectWire(*wire);
+		return;
+	}
+	m_selectedWire.reset();
+	if (!isAdding) m_selectedNodes.clear();
+
+	m_isBoxSelecting = true;
+	m_mouseStart = mouse;
+	m_selectionBeforeBox = m_selectedNodes;
+}
+
+void Editor::FinishMouseAction(ImVec2 mouse)
+{
+	if (m_wireStart)
+	{
+		if (const std::optional<Pin> end = FindPinAt(mouse)) ConnectPins(*m_wireStart, *end);
+	}
+	if (!m_dragStart.empty()) FinishDragging();
+
+	m_wireStart.reset();
+	m_dragStart.clear();
+	m_pressedNode.reset();
+	m_isBoxSelecting = false;
+}
+
+void Editor::StartDragging(ImVec2 mouse)
+{
+	m_mouseStart = mouse;
+	m_dragStart.clear();
+	for (const size_t node : m_selectedNodes) m_dragStart.push_back({ node, m_nodes.at(node).position });
+}
+
+void Editor::DragNodes(ImVec2 mouse)
+{
+	ImVec2 topLeft = m_dragStart.front().position;
+	ImVec2 bottomRight = topLeft;
+	for (const NodePosition& start : m_dragStart)
+	{
+		const ImVec2 corner = Add(start.position, GetNodeSize(start.node));
+		topLeft = ImVec2(std::min(topLeft.x, start.position.x), std::min(topLeft.y, start.position.y));
+		bottomRight = ImVec2(std::max(bottomRight.x, corner.x), std::max(bottomRight.y, corner.y));
+	}
+
+	ImVec2 offset = Subtract(mouse, m_mouseStart);
+	offset.x = std::clamp(offset.x, -topLeft.x, std::max(-topLeft.x, m_canvasSize.x - bottomRight.x));
+	offset.y = std::clamp(offset.y, -topLeft.y, std::max(-topLeft.y, m_canvasSize.y - bottomRight.y));
+	for (const NodePosition& start : m_dragStart) m_nodes.at(start.node).position = Add(start.position, offset);
+}
+
+void Editor::FinishDragging()
+{
+	std::vector<NodePosition> dragEnd;
+	for (const NodePosition& start : m_dragStart) dragEnd.push_back({ start.node, m_nodes.at(start.node).position });
+
+	const bool moved = m_history.Run(std::make_unique<MoveCommand>(m_nodes, m_dragStart, dragEnd));
+	if (!moved && m_pressedNode) SelectNode(*m_pressedNode);
+}
+
+void Editor::UpdateBoxSelection(ImVec2 mouse)
+{
+	const ImVec2 boxMin(std::min(mouse.x, m_mouseStart.x), std::min(mouse.y, m_mouseStart.y));
+	const ImVec2 boxMax(std::max(mouse.x, m_mouseStart.x), std::max(mouse.y, m_mouseStart.y));
+
+	m_selectedNodes = m_selectionBeforeBox;
+	for (size_t i = 0; i < m_nodes.size(); ++i)
+	{
+		if (!m_circuit.HasComponent(i)) continue;
+
+		const ImVec2 topLeft = m_nodes.at(i).position;
+		const ImVec2 bottomRight = Add(topLeft, GetNodeSize(i));
+		if (topLeft.x <= boxMax.x && bottomRight.x >= boxMin.x && topLeft.y <= boxMax.y && bottomRight.y >= boxMin.y)
+			m_selectedNodes.insert(i);
+	}
+}
+
 void Editor::KeepInsideCanvas(size_t node)
 {
 	const ImVec2 nodeSize = GetNodeSize(node);
@@ -317,21 +373,20 @@ void Editor::KeepInsideCanvas(size_t node)
 	position.y = std::clamp(position.y, 0.0f, std::max(0.0f, m_canvasSize.y - nodeSize.y));
 }
 
-// A wire can be drawn in either direction, so find out which pin is the output.
 void Editor::ConnectPins(const Pin& a, const Pin& b)
 {
 	if (a.isOutput == b.isOutput) return;
 
 	const Pin& from = a.isOutput ? a : b;
 	const Pin& to = a.isOutput ? b : a;
-	// Returns false for a loop or an input that already has a wire. Then nothing changes.
-	m_circuit.Connect(Wire{ from.node, from.index, to.node, to.index });
+	const Wire wire{ from.node, from.index, to.node, to.index };
+	m_history.Run(std::make_unique<ConnectCommand>(m_circuit, wire));
 }
 
 void Editor::SelectNode(size_t node)
 {
 	ClearSelection();
-	m_selectedNode = node;
+	m_selectedNodes.insert(node);
 }
 
 void Editor::SelectWire(const Wire& wire)
@@ -342,31 +397,59 @@ void Editor::SelectWire(const Wire& wire)
 
 void Editor::ClearSelection()
 {
-	m_selectedNode.reset();
+	m_selectedNodes.clear();
 	m_selectedWire.reset();
 }
 
-void Editor::DeleteNode(size_t node)
+void Editor::DeleteSelection()
 {
-	// The slot stays empty, so m_nodes still matches the circuit's indices.
-	m_circuit.RemoveComponent(node);
-	ClearSelection();  // the selected thing may be gone: this box or one of its wires
+	if (m_selectedWire) DeleteWires({ *m_selectedWire });
+
+	// The slots stay empty, so m_nodes still matches the circuit's indices.
+	auto group = std::make_unique<CommandGroup>();
+	for (const size_t node : m_selectedNodes)
+	{
+		if (!m_nodes.at(node).isFixed) group->Add(std::make_unique<RemoveComponentCommand>(m_circuit, node));
+	}
+	m_history.Run(std::move(group));
+	ClearSelection();
 }
 
-void Editor::DeleteWire(const Wire& wire)
+void Editor::DeleteWires(const std::vector<Wire>& wires)
 {
-	m_circuit.Disconnect(wire);
-	if (m_selectedWire == wire) m_selectedWire.reset();
+	auto group = std::make_unique<CommandGroup>();
+	for (const Wire& wire : wires) group->Add(std::make_unique<DisconnectCommand>(m_circuit, wire));
+	m_history.Run(std::move(group));
+	m_selectedWire.reset();
 }
 
-void Editor::HandleDeleteKey()
+void Editor::Undo()
 {
-	// Ignore the key while something is being dragged, a number is being typed, or the menu is open.
+	if (m_history.Undo()) ClearSelection();
+}
+
+void Editor::Redo()
+{
+	if (m_history.Redo()) ClearSelection();
+}
+
+void Editor::HandleKeys()
+{
 	if (ImGui::IsAnyItemActive() || ImGui::IsPopupOpen("CanvasMenu")) return;
-	if (!ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) return;
 
-	if (m_selectedNode) DeleteNode(*m_selectedNode);
-	else if (m_selectedWire) DeleteWire(Wire(*m_selectedWire));  // a copy, because DeleteWire clears the original
+	if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false))
+		DeleteSelection();
+	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) Undo();
+	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y) ||
+		ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)) Redo();
+	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A))
+	{
+		ClearSelection();
+		for (size_t i = 0; i < m_nodes.size(); ++i)
+		{
+			if (m_circuit.HasComponent(i)) m_selectedNodes.insert(i);
+		}
+	}
 }
 
 size_t Editor::CountWiredInputs(size_t node) const
@@ -381,52 +464,54 @@ size_t Editor::CountWiredInputs(size_t node) const
 
 void Editor::SetInputCount(size_t node, size_t count)
 {
-	const Component& component = m_circuit.GetComponent(node);
-	while (component.GetInputCount() < count)
+	const size_t currentCount = m_circuit.GetComponent(node).GetInputCount();
+	auto group = std::make_unique<CommandGroup>();
+	for (size_t i = currentCount; i < count; ++i) group->Add(std::make_unique<AddInputCommand>(m_circuit, node));
+
+	// Go from the last input to the first, so removing one doesn't change the index of the next.
+	size_t removeCount = currentCount > count ? currentCount - count : 0;
+	for (size_t i = currentCount; i-- > 0 && removeCount > 0; )
 	{
-		if (!m_circuit.AddInput(node)) break;
+		if (!FindWiresOn(Pin{ node, i, false }).empty()) continue;
+		group->Add(std::make_unique<RemoveInputCommand>(m_circuit, node, i));
+		--removeCount;
 	}
-	while (component.GetInputCount() > count)
-	{
-		const std::optional<size_t> freeInput = FindFreeInput(node);
-		if (!freeInput || !m_circuit.RemoveInput(node, *freeInput)) break;
-	}
-	m_selectedWire.reset();  // its input's index may have changed
-	KeepInsideCanvas(node);  // the box may have become taller
+
+	m_history.Run(std::move(group));
+	m_selectedWire.reset();
+	KeepInsideCanvas(node);
 }
 
-// One button for each possible input count, so any count is one click away.
 void Editor::ShowInputCountSelector(size_t node)
 {
-	constexpr float buttonSize = 20.0f;
+	constexpr float buttonSize = 21.0f;
 	constexpr float buttonGap = 4.0f;
 	const size_t currentCount = m_circuit.GetComponent(node).GetInputCount();
 	const size_t wiredCount = CountWiredInputs(node);
 
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
 	for (size_t count = MultiInputGate::MinInputs; count <= MultiInputGate::MaxInputs; ++count)
 	{
 		if (count > MultiInputGate::MinInputs) ImGui::SameLine(0.0f, buttonGap);
 
-		const ImGuiCol color = count == currentCount ? ImGuiCol_ButtonActive : ImGuiCol_Button;
-		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(color));
-		ImGui::BeginDisabled(count < wiredCount);  // it would have to remove a wire
+		ImGui::PushStyleColor(ImGuiCol_Button, count == currentCount ? Theme::Button : Theme::Card);
+		ImGui::BeginDisabled(count < wiredCount);
 		if (ImGui::Button(std::to_string(count).c_str(), ImVec2(buttonSize, 0))) SetInputCount(node, count);
 		ImGui::EndDisabled();
 		ImGui::PopStyleColor();
 	}
+	ImGui::PopStyleVar();
 }
 
-// The right-click menu. Like HandleMouse, it must come after the InvisibleButton with no other item between.
 void Editor::HandleMenu(ImVec2 mouse)
 {
-	const bool isBusy = ImGui::IsItemActive();  // the left button is dragging something
+	const bool isBusy = ImGui::IsItemActive();
 	if (!isBusy && ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
 	{
-		// Same order as they are drawn, from top to bottom.
 		m_menuPin = FindPinAt(mouse);
 		m_menuNode = m_menuPin ? std::nullopt : FindNodeAt(mouse);
 		m_menuWire = (m_menuPin || m_menuNode) ? std::nullopt : FindWireAt(mouse);
-		if (m_menuNode) SelectNode(*m_menuNode);
+		if (m_menuNode && !m_selectedNodes.contains(*m_menuNode)) SelectNode(*m_menuNode);
 		if (m_menuWire) SelectWire(*m_menuWire);
 		if (m_menuPin || m_menuNode || m_menuWire) ImGui::OpenPopup("CanvasMenu");
 	}
@@ -435,7 +520,7 @@ void Editor::HandleMenu(ImVec2 mouse)
 	{
 		if (m_menuPin) ShowPinMenu(*m_menuPin);
 		else if (m_menuNode) ShowNodeMenu(*m_menuNode);
-		else if (m_menuWire && ImGui::MenuItem("Remove wire")) DeleteWire(*m_menuWire);
+		else if (m_menuWire && ImGui::MenuItem("Remove wire")) DeleteSelection();
 		ImGui::EndPopup();
 	}
 	else
@@ -451,9 +536,7 @@ void Editor::ShowPinMenu(const Pin& pin)
 	const std::vector<Wire> wires = FindWiresOn(pin);
 	const char* label = wires.size() > 1 ? "Remove all wires" : "Remove wire";
 	if (ImGui::MenuItem(label, nullptr, false, !wires.empty()))
-	{
-		for (const Wire& wire : wires) DeleteWire(wire);
-	}
+		DeleteWires(wires);
 
 	const Component& component = m_circuit.GetComponent(pin.node);
 	if (!pin.isOutput && dynamic_cast<const MultiInputGate*>(&component) != nullptr)
@@ -461,25 +544,32 @@ void Editor::ShowPinMenu(const Pin& pin)
 		const bool canRemove = component.GetInputCount() > MultiInputGate::MinInputs;
 		if (ImGui::MenuItem("Remove this input", nullptr, false, canRemove))
 		{
-			m_circuit.RemoveInput(pin.node, pin.index);
-			m_selectedWire.reset();  // its input's index may have changed
+			m_history.Run(std::make_unique<RemoveInputCommand>(m_circuit, pin.node, pin.index));
+			m_selectedWire.reset();
 		}
 	}
 }
 
 void Editor::ShowNodeMenu(size_t node)
 {
+	if (m_selectedNodes.size() > 1)
+	{
+		const auto count = std::count_if(m_selectedNodes.begin(), m_selectedNodes.end(),
+			[&](size_t selected) { return !m_nodes.at(selected).isFixed; });
+		const std::string label = "Delete " + std::to_string(count) + (count == 1 ? " component" : " components");
+		if (ImGui::MenuItem(label.c_str(), "Del", false, count > 0)) DeleteSelection();
+		return;
+	}
+
 	const Component& component = m_circuit.GetComponent(node);
 	if (dynamic_cast<const MultiInputGate*>(&component) != nullptr)
 	{
-		// Keep the menu open, so several inputs can be added or removed in a row.
 		ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
 
 		if (ImGui::MenuItem("Add input", nullptr, false, component.GetInputCount() < MultiInputGate::MaxInputs))
 			SetInputCount(node, component.GetInputCount() + 1);
 
-		// Only removes an input without a wire, so nothing gets disconnected by accident.
-		const bool canRemove = FindFreeInput(node) && component.GetInputCount() > MultiInputGate::MinInputs;
+		const bool canRemove = CountWiredInputs(node) < component.GetInputCount() && component.GetInputCount() > MultiInputGate::MinInputs;
 		if (ImGui::MenuItem("Remove unused input", nullptr, false, canRemove))
 			SetInputCount(node, component.GetInputCount() - 1);
 
@@ -488,7 +578,7 @@ void Editor::ShowNodeMenu(size_t node)
 		ImGui::Separator();
 	}
 
-	if (ImGui::MenuItem("Delete", "Del")) DeleteNode(node);
+	if (ImGui::MenuItem("Delete", "Del", false, !m_nodes.at(node).isFixed)) DeleteSelection();
 }
 
 void Editor::DrawWires(ImDrawList* drawList, ImVec2 origin) const
@@ -498,8 +588,9 @@ void Editor::DrawWires(ImDrawList* drawList, ImVec2 origin) const
 		const Pin from{ wire.from_component_index, wire.from_component_pin_index, true };
 		const Pin to{ wire.to_component_index, wire.to_component_pin_index, false };
 		const bool isOn = m_circuit.GetComponent(from.node).GetOutput(from.index);
+		const bool isSelected = m_selectedWire == wire;
 		DrawWireCurve(drawList, Add(origin, GetPinPosition(from)), Add(origin, GetPinPosition(to)),
-			isOn ? OnColor : OffColor, m_selectedWire == wire ? SelectedWireThickness : WireThickness);
+			isOn ? Theme::On : Theme::Off, isSelected ? SelectedWireThickness : WireThickness, isOn || isSelected);
 	}
 }
 
@@ -509,89 +600,136 @@ void Editor::DrawWireBeingMade(ImDrawList* drawList, ImVec2 origin, ImVec2 mouse
 
 	const ImVec2 pin = Add(origin, GetPinPosition(*m_wireStart));
 	const ImVec2 end = Add(origin, mouse);
-	if (m_wireStart->isOutput) DrawWireCurve(drawList, pin, end, PinColor);
-	else DrawWireCurve(drawList, end, pin, PinColor);
+	if (m_wireStart->isOutput) DrawWireCurve(drawList, pin, end, Theme::Accent, WireThickness, true);
+	else DrawWireCurve(drawList, end, pin, Theme::Accent, WireThickness, true);
 }
 
 void Editor::DrawNode(ImDrawList* drawList, ImVec2 origin, size_t node) const
 {
 	const Component& component = m_circuit.GetComponent(node);
+	const ComponentType type = m_nodes.at(node).type;
 	const ImVec2 size = GetNodeSize(node);
 	const ImVec2 topLeft = Add(origin, m_nodes.at(node).position);
+	const ImVec2 bottomRight = Add(topLeft, size);
 	const ImVec2 center = Add(topLeft, ImVec2(size.x * 0.5f, size.y * 0.5f));
-	drawList->AddRectFilled(topLeft, Add(topLeft, size), NodeColor, NodeRounding);
-	if (m_selectedNode == node)
-		drawList->AddRect(topLeft, Add(topLeft, size), SelectionColor, NodeRounding, SelectionThickness);
 
-	if (dynamic_cast<const Switch*>(&component) != nullptr)
+	if (m_selectedNodes.contains(node))
 	{
-		const bool isOn = component.GetOutput(0);
-		const ImVec2 half(ToggleWidth * 0.5f, ToggleHeight * 0.5f);
-		drawList->AddRectFilled(Subtract(center, half), Add(center, half), isOn ? OnColor : OffColor, half.y);
-		const float knobOffset = half.x - half.y;
-		const ImVec2 knob(center.x + (isOn ? knobOffset : -knobOffset), center.y);
-		drawList->AddCircleFilled(knob, half.y - 3.0f, NodeTextColor);
+		drawList->AddRectFilled(topLeft, bottomRight, Theme::WithAlpha(Theme::Selection, 25), Theme::Rounding);
+		drawList->AddRect(topLeft, bottomRight, Theme::Selection, Theme::Rounding, SelectionThickness);
 	}
-	else if (const LED* led = dynamic_cast<const LED*>(&component))
+
+	if (type == ComponentType::Switch)
 	{
-		drawList->AddCircleFilled(center, LedRadius, led->IsLit() ? OnColor : OffColor);
+		const bool isOn = component.GetOutput();
+		drawList->AddLine(center, ImVec2(bottomRight.x, center.y), isOn ? Theme::On : Theme::Off, WireThickness);
+		DrawToggle(drawList, center, ImVec2(ToggleWidth, ToggleHeight), isOn);
 	}
-	else
+	else if (type == ComponentType::LED)
 	{
-		const std::string name = component.GetName();
-		drawList->AddText(Add(topLeft, ImVec2(NodePadding, NodePadding)), NodeTextColor, name.c_str());
+		const bool isOn = dynamic_cast<const LED&>(component).IsLit();
+		drawList->AddLine(ImVec2(topLeft.x, center.y), center, isOn ? Theme::On : Theme::Off, WireThickness);
+		DrawLed(drawList, center, LedRadius, isOn);
 	}
+	else DrawGate(drawList, type, topLeft, size, GetInputValues(node), component.GetOutput());
+
+	const std::string& label = m_nodes.at(node).label;
+	const float labelWidth = ImGui::CalcTextSize(label.c_str()).x;
+	drawList->AddText(ImVec2(center.x - labelWidth * 0.5f, topLeft.y - LabelHeight), Theme::Text, label.c_str());
 
 	DrawPins(drawList, origin, node);
+}
+
+std::vector<bool> Editor::GetInputValues(size_t node) const
+{
+	std::vector<bool> values(m_circuit.GetComponent(node).GetInputCount());
+	for (const Wire& wire : m_circuit.GetWires())
+	{
+		if (wire.to_component_index != node) continue;
+		values.at(wire.to_component_pin_index) =
+			m_circuit.GetComponent(wire.from_component_index).GetOutput(wire.from_component_pin_index);
+	}
+	return values;
 }
 
 void Editor::DrawPins(ImDrawList* drawList, ImVec2 origin, size_t node) const
 {
 	const Component& component = m_circuit.GetComponent(node);
-	for (size_t i = 0; i < component.GetInputCount(); ++i)
-		drawList->AddCircleFilled(Add(origin, GetPinPosition(Pin{ node, i, false })), PinRadius, PinColor);
+	const std::vector<bool> inputs = GetInputValues(node);
+	for (size_t i = 0; i < inputs.size(); ++i)
+		drawList->AddCircleFilled(Add(origin, GetPinPosition(Pin{ node, i, false })), PinRadius,
+			inputs.at(i) ? Theme::On : Theme::PartOutline);
 	for (size_t i = 0; i < component.GetOutputCount(); ++i)
-		drawList->AddCircleFilled(Add(origin, GetPinPosition(Pin{ node, i, true })), PinRadius, PinColor);
+		drawList->AddCircleFilled(Add(origin, GetPinPosition(Pin{ node, i, true })), PinRadius,
+			component.GetOutput(i) ? Theme::On : Theme::PartOutline);
+}
+
+void Editor::DrawSelectionBox(ImDrawList* drawList, ImVec2 origin, ImVec2 mouse) const
+{
+	if (!m_isBoxSelecting) return;
+
+	const ImVec2 start = Add(origin, m_mouseStart);
+	const ImVec2 end = Add(origin, mouse);
+	const ImVec2 topLeft(std::min(start.x, end.x), std::min(start.y, end.y));
+	const ImVec2 bottomRight(std::max(start.x, end.x), std::max(start.y, end.y));
+	drawList->AddRectFilled(topLeft, bottomRight, Theme::WithAlpha(Theme::Selection, 35));
+	drawList->AddRect(topLeft, bottomRight, Theme::Selection);
+}
+
+bool Editor::ShowPaletteItem(ComponentType type) const
+{
+	const char* label = GetTypeLabel(type);
+	const ImVec2 topLeft = ImGui::GetCursorScreenPos();
+
+	ImGui::PushStyleColor(ImGuiCol_Button, Theme::Card);
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Theme::CardHovered);
+	ImGui::PushID(label);
+	const bool isClicked = ImGui::Button("##Item", ImVec2(-FLT_MIN, PaletteItemHeight));
+	ImGui::PopID();
+	ImGui::PopStyleColor(2);
+
+	ImDrawList* drawList = ImGui::GetWindowDrawList();
+	DrawComponentIcon(drawList, type, Add(topLeft, ImVec2(10.0f, 6.0f)), ImVec2(46.0f, PaletteItemHeight - 12.0f));
+	const float textY = (PaletteItemHeight - ImGui::GetFontSize()) * 0.5f;
+	drawList->AddText(Add(topLeft, ImVec2(70.0f, textY)), Theme::Text, label);
+	return isClicked;
 }
 
 void Editor::DrawPalette()
 {
-	struct PaletteItem
-	{
-		const char* label;  // also the button's ImGui ID, so it must be unique
-		ComponentType type;
-	};
-	static constexpr PaletteItem items[] = {
-		{ "Switch", ComponentType::Switch },
-		{ "LED",    ComponentType::LED },
-		{ "And",    ComponentType::AND },
-		{ "Or",     ComponentType::OR },
-		{ "Not",    ComponentType::NOT },
-		{ "Xor",    ComponentType::XOR },
-		{ "Nand",   ComponentType::NAND },
-	};
-
-	// A height of 0 means "use all the space that is left".
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, Theme::Panel);
 	ImGui::BeginChild("Palette", ImVec2(PaletteWidth, 0), ImGuiChildFlags_Borders);
+	ImGui::PopStyleColor();
 
 	ImGui::SeparatorText("Components");
-	for (const PaletteItem& item : items)
+	for (const ComponentType type : m_palette)
 	{
-		// A width of -FLT_MIN means "stretch to the right edge".
-		if (ImGui::Button(item.label, ImVec2(-FLT_MIN, 0)))
-			AddComponent(item.type);
+		if (ShowPaletteItem(type)) AddComponent(type);
 	}
 
 	ImGui::SeparatorText("New gate inputs");
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	// AlwaysClamp also limits numbers typed in with Ctrl+click.
 	ImGui::SliderInt("##GateInputs", &m_gateInputCount, static_cast<int>(MultiInputGate::MinInputs),
 		static_cast<int>(MultiInputGate::MaxInputs), "%d", ImGuiSliderFlags_AlwaysClamp);
 
-	if (m_selectedNode && dynamic_cast<const MultiInputGate*>(&m_circuit.GetComponent(*m_selectedNode)) != nullptr)
+	ImGui::SeparatorText("Edit");
+	const float halfWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+	ImGui::BeginDisabled(!m_history.CanUndo());
+	if (ImGui::Button("Undo", ImVec2(halfWidth, 0))) Undo();
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!m_history.CanRedo());
+	if (ImGui::Button("Redo", ImVec2(halfWidth, 0))) Redo();
+	ImGui::EndDisabled();
+
+	if (m_selectedNodes.size() == 1)
 	{
-		ImGui::SeparatorText("Selected gate inputs");
-		ShowInputCountSelector(*m_selectedNode);
+		const size_t node = *m_selectedNodes.begin();
+		if (dynamic_cast<const MultiInputGate*>(&m_circuit.GetComponent(node)) != nullptr)
+		{
+			ImGui::SeparatorText("Selected gate inputs");
+			ShowInputCountSelector(node);
+		}
 	}
 
 	ImGui::EndChild();
@@ -601,32 +739,30 @@ void Editor::DrawCanvas()
 {
 	ImGui::BeginChild("Canvas", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
-	// Top-left corner of the canvas on the screen.
-	// Draw lists use screen coordinates: screen position = origin + canvas position.
 	const ImVec2 origin = ImGui::GetCursorScreenPos();
 	const ImVec2 size = ImGui::GetContentRegionAvail();
 
-	if (size.x > 0 && size.y > 0)  // InvisibleButton doesn't allow a size of 0
+	if (size.x > 0 && size.y > 0)
 	{
-		// One button over the whole canvas receives all of its mouse input.
 		ImGui::InvisibleButton("CanvasInput", size);
 		const ImVec2 mouse = Subtract(ImGui::GetMousePos(), origin);
 		m_canvasSize = size;
 		HandleMouse(mouse);
-		HandleDeleteKey();
+		HandleKeys();
 		HandleMenu(mouse);
 
-		// Update the whole circuit after any changes, so this frame shows the current values.
 		m_circuit.Eval();
 
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
-		drawList->AddRectFilled(origin, Add(origin, size), CanvasColor);
+		drawList->AddRectFilled(origin, Add(origin, size), Theme::Canvas, Theme::Rounding);
+		DrawDotGrid(drawList, origin, size);
 		DrawWires(drawList, origin);
 		for (size_t i = 0; i < m_circuit.GetSlotCount(); ++i)
 		{
 			if (m_circuit.HasComponent(i)) DrawNode(drawList, origin, i);
 		}
 		DrawWireBeingMade(drawList, origin, mouse);
+		DrawSelectionBox(drawList, origin, mouse);
 	}
 
 	ImGui::EndChild();

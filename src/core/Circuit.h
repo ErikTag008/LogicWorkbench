@@ -4,7 +4,6 @@
 #include "Component.h"
 #include "Wire.h"
 
-// Everything needed to put a removed component back (for undo).
 struct RemovedComponent
 {
 	size_t index = 0;
@@ -24,9 +23,9 @@ public:
 	void RestoreComponent(RemovedComponent removed);
 	bool Connect(const Wire& wire);
 	bool Disconnect(const Wire& wire);
-	// Both return false if the component can't have more or fewer inputs.
 	bool AddInput(size_t index);
-	bool RemoveInput(size_t index, size_t pin_index);  // also removes the wire on that input
+	bool InsertInput(size_t index, size_t pin_index);
+	bool RemoveInput(size_t index, size_t pin_index);
 	void Eval();
 	Component& GetComponent(size_t index);
 	const Component& GetComponent(size_t index) const;

@@ -4,7 +4,8 @@
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
 #include <iostream>
-#include "Editor.h"
+#include "Game.h"
+#include "Theme.h"
 
 int main(int, char*[])
 {
@@ -22,17 +23,17 @@ int main(int, char*[])
 		SDL_Quit();
 		return 1;
 	}
-	SDL_SetRenderVSync(renderer, 1);  // draw at the monitor's refresh rate, not as fast as possible
+	SDL_SetRenderVSync(renderer, 1);
 
 	ImGui::CreateContext();
+	Theme::Apply();
 	ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
 	ImGui_ImplSDLRenderer3_Init(renderer);
 
-	Editor editor;
+	Game game;
 	bool running = true;
 	while (running)
 	{
-		// 1. Input: pass everything that happened since the last frame to ImGui.
 		SDL_Event event;
 		while (SDL_PollEvent(&event))
 		{
@@ -40,14 +41,12 @@ int main(int, char*[])
 			if (event.type == SDL_EVENT_QUIT) running = false;
 		}
 
-		// 2. UI: describe what should be on screen this frame.
 		ImGui_ImplSDLRenderer3_NewFrame();
 		ImGui_ImplSDL3_NewFrame();
 		ImGui::NewFrame();
 
-		editor.Draw();
+		game.Draw();
 
-		// 3. Draw: clear the window, draw the UI, show the result.
 		ImGui::Render();
 		SDL_SetRenderDrawColor(renderer, 30, 30, 35, 255);
 		SDL_RenderClear(renderer);
@@ -55,7 +54,6 @@ int main(int, char*[])
 		SDL_RenderPresent(renderer);
 	}
 
-	// Clean up in the opposite order of creation.
 	ImGui_ImplSDLRenderer3_Shutdown();
 	ImGui_ImplSDL3_Shutdown();
 	ImGui::DestroyContext();
