@@ -21,4 +21,3 @@ size_t Component::GetOutputCount() const
 {
 	return m_outputs.size();
 }
-

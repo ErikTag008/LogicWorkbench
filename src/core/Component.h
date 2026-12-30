@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <string>
 
 class Component
 {
@@ -14,4 +15,5 @@ public:
 	size_t GetOutputCount() const;
 	virtual void Eval() = 0;
 	virtual ~Component() = default;
+	virtual std::string GetName() const = 0;
 };

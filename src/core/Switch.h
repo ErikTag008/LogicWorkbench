@@ -8,6 +8,7 @@ private:
 public:
 	Switch() : Component(0, 1) {}
 	void Eval() override;
+	std::string GetName() const override { return "Switch"; }
 	void Set(bool state);
 	void Toggle();
 };
