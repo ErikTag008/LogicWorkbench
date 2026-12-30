@@ -396,6 +396,42 @@ void testCircuitBadRemoves()
     check("Restore rejects a slot that is in use", threw);
 }
 
+void testCircuitChangeInputs()
+{
+    Circuit circuit;
+    size_t a = circuit.AddComponent(std::make_unique<Switch>());
+    size_t b = circuit.AddComponent(std::make_unique<Switch>());
+    size_t c = circuit.AddComponent(std::make_unique<Switch>());
+    size_t gate = circuit.AddComponent(std::make_unique<AndGate>());
+    circuit.Connect(Wire{ a, 0, gate, 0 });
+    circuit.Connect(Wire{ b, 0, gate, 1 });
+
+    check("AddInput adds an input", circuit.AddInput(gate) && circuit.GetComponent(gate).GetInputCount() == 3);
+    check("AddInput keeps the wires",
+        circuit.GetWires() == std::vector<Wire>{ Wire{ a, 0, gate, 0 }, Wire{ b, 0, gate, 1 } });
+    check("The new input can be wired", circuit.Connect(Wire{ c, 0, gate, 2 }));
+
+    check("RemoveInput removes a middle input",
+        circuit.RemoveInput(gate, 1) && circuit.GetComponent(gate).GetInputCount() == 2);
+    check("RemoveInput keeps the other wires on their inputs",
+        circuit.GetWires() == std::vector<Wire>{ Wire{ a, 0, gate, 0 }, Wire{ c, 0, gate, 1 } });
+
+    dynamic_cast<Switch&>(circuit.GetComponent(a)).Set(true);
+    dynamic_cast<Switch&>(circuit.GetComponent(c)).Set(true);
+    circuit.Eval();
+    check("Gate works after RemoveInput", circuit.GetComponent(gate).GetOutput() == true);
+
+    check("RemoveInput stops at the minimum", !circuit.RemoveInput(gate, 0) && circuit.GetWires().size() == 2);
+    while (circuit.AddInput(gate)) {}
+    check("AddInput stops at the maximum",
+        circuit.GetComponent(gate).GetInputCount() == MultiInputGate::MaxInputs);
+    check("RemoveInput rejects a missing input", !circuit.RemoveInput(gate, 99));
+
+    size_t notGate = circuit.AddComponent(std::make_unique<NotGate>());
+    check("NOT keeps its one input", !circuit.AddInput(notGate) && !circuit.RemoveInput(notGate, 0));
+    check("Input changes reject a missing component", !circuit.AddInput(99) && !circuit.RemoveInput(99, 0));
+}
+
 void checkMismatch(const std::string& name, const std::optional<Mismatch>& mismatch,
     size_t row, size_t output)
 {
@@ -510,6 +546,7 @@ int main()
     testCircuitDisconnect();
     testCircuitRemoveAndRestore();
     testCircuitBadRemoves();
+    testCircuitChangeInputs();
     testTruthTableXor();
     testTruthTableOrder();
     testTruthTableBadTables();

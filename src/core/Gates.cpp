@@ -1,4 +1,19 @@
 #include "Gates.h"
+#include <cstddef>
+
+bool MultiInputGate::AddInput()
+{
+	if (m_inputs.size() >= MaxInputs) return false;
+	m_inputs.push_back(false);
+	return true;
+}
+
+bool MultiInputGate::RemoveInput(size_t input_index)
+{
+	if (m_inputs.size() <= MinInputs || input_index >= m_inputs.size()) return false;
+	m_inputs.erase(m_inputs.begin() + static_cast<std::ptrdiff_t>(input_index));
+	return true;
+}
 
 void AndGate::Eval() 
 {

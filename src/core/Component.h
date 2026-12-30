@@ -16,4 +16,9 @@ public:
 	virtual void Eval() = 0;
 	virtual ~Component() = default;
 	virtual std::string GetName() const = 0;
+
+	// Most components have a fixed number of inputs, so by default these do nothing and return false.
+	// For a component in a circuit, use the Circuit functions instead: they also update the wires.
+	virtual bool AddInput() { return false; }
+	virtual bool RemoveInput(size_t) { return false; }
 };

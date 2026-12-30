@@ -112,6 +112,28 @@ bool Circuit::Disconnect(const Wire& wire)
 	return true;
 }
 
+bool Circuit::AddInput(size_t index)
+{
+	return HasComponent(index) && m_components.at(index)->AddInput();
+}
+
+bool Circuit::RemoveInput(size_t index, size_t pin_index)
+{
+	if (!HasComponent(index) || !m_components.at(index)->RemoveInput(pin_index)) return false;
+
+	std::erase_if(m_wires, [&](const Wire& wire)
+	{
+		return wire.to_component_index == index && wire.to_component_pin_index == pin_index;
+	});
+	// The inputs after the removed one moved up by one, so their wires must follow them.
+	for (auto& wire : m_wires)
+	{
+		if (wire.to_component_index == index && wire.to_component_pin_index > pin_index)
+			--wire.to_component_pin_index;
+	}
+	return true;
+}
+
 void Circuit::Eval()
 {
 
