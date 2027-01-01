@@ -44,5 +44,6 @@ SaveData ReadSaveFile(const std::filesystem::path& path);
 SavedCircuit ReadCircuitFile(const std::filesystem::path& path);
 
 std::string WriteSave(const SaveData& data);
+bool WriteTextFile(const std::filesystem::path& path, const std::string& text);
 bool WriteSaveFile(const std::filesystem::path& path, const SaveData& data);
 bool WriteCircuitFile(const std::filesystem::path& path, const SavedCircuit& circuit);

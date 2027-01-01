@@ -261,7 +261,12 @@ void Game::DrawSandboxFileButtons()
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Save as..."))
-		ShowSaveDialog(m_window, "circuit.json", [this](const std::filesystem::path& path) { SaveSandboxAs(path); });
+		ShowSaveDialog(m_window, FileType::Circuit, "circuit.json", [this](const std::filesystem::path& path) { SaveSandboxAs(path); });
+	ImGui::SameLine();
+	ImGui::BeginDisabled(m_sandbox.IsEmpty());
+	if (ImGui::Button("Export Verilog..."))
+		ShowSaveDialog(m_window, FileType::Verilog, "circuit.v", [this](const std::filesystem::path& path) { ExportSandbox(path); });
+	ImGui::EndDisabled();
 	ImGui::SameLine();
 	ImGui::TextUnformatted(m_sandboxMessage.c_str());
 
@@ -279,19 +284,22 @@ void Game::DrawSandboxFileButtons()
 	}
 }
 
+bool Game::AddMissingExtension(std::filesystem::path& path, const char* extension)
+{
+	if (path.has_extension()) return true;
+
+	// The dialog only asked about replacing the name without the extension.
+	path += extension;
+	std::error_code error;
+	if (!std::filesystem::exists(path, error)) return true;
+
+	m_sandboxMessage = "Not saved: " + PathToUtf8(path.filename()) + " already exists";
+	return false;
+}
+
 void Game::SaveSandboxAs(std::filesystem::path path)
 {
-	if (!path.has_extension())
-	{
-		// The dialog only asked about replacing the name without .json.
-		path += ".json";
-		std::error_code error;
-		if (std::filesystem::exists(path, error))
-		{
-			m_sandboxMessage = "Not saved: " + PathToUtf8(path.filename()) + " already exists";
-			return;
-		}
-	}
+	if (!AddMissingExtension(path, ".json")) return;
 
 	if (!WriteCircuitFile(path, m_sandbox.Save()))
 	{
@@ -300,6 +308,14 @@ void Game::SaveSandboxAs(std::filesystem::path path)
 	}
 	m_sandboxFileChangeCount = m_sandbox.GetChangeCount();
 	m_sandboxMessage = "Saved " + PathToUtf8(path.filename());
+}
+
+void Game::ExportSandbox(std::filesystem::path path)
+{
+	if (!AddMissingExtension(path, ".v")) return;
+
+	const bool isWritten = WriteTextFile(path, m_sandbox.ExportVerilog("circuit"));
+	m_sandboxMessage = (isWritten ? "Exported " : "Could not export ") + PathToUtf8(path.filename());
 }
 
 void Game::OpenSandboxFile(const std::filesystem::path& path)

@@ -15,6 +15,7 @@
 #include "core/LED.h"
 #include "core/Switch.h"
 #include "core/TruthTable.h"
+#include "core/VerilogExport.h"
 
 int failedCount = 0;
 
@@ -867,6 +868,86 @@ void testSaveFile()
     std::filesystem::remove(path);
 }
 
+bool contains(const std::string& text, const std::string& part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+void testVerilogHalfAdder()
+{
+    Circuit circuit;
+    const size_t a = circuit.AddComponent(std::make_unique<Switch>());
+    const size_t b = circuit.AddComponent(std::make_unique<Switch>());
+    const size_t sum = circuit.AddComponent(std::make_unique<XorGate>());
+    const size_t carry = circuit.AddComponent(std::make_unique<AndGate>());
+    const size_t sumLed = circuit.AddComponent(std::make_unique<LED>());
+    const size_t carryLed = circuit.AddComponent(std::make_unique<LED>());
+    circuit.Connect({ a, 0, sum, 0 });
+    circuit.Connect({ b, 0, sum, 1 });
+    circuit.Connect({ a, 0, carry, 0 });
+    circuit.Connect({ b, 0, carry, 1 });
+    circuit.Connect({ sum, 0, sumLed, 0 });
+    circuit.Connect({ carry, 0, carryLed, 0 });
+
+    const std::string expected =
+        "module half_adder(\n"
+        "\tinput in0,\n"
+        "\tinput in1,\n"
+        "\toutput out4,\n"
+        "\toutput out5\n"
+        ");\n"
+        "\twire w2;\n"
+        "\twire w3;\n"
+        "\tassign w2 = in0 ^ in1;\n"
+        "\tassign w3 = in0 & in1;\n"
+        "\tassign out4 = w2;\n"
+        "\tassign out5 = w3;\n"
+        "endmodule\n";
+    check("Verilog half adder", ConvertToVerilog(circuit, "half_adder") == expected);
+}
+
+void testVerilogGates()
+{
+    Circuit circuit;
+    for (int i = 0; i < 3; ++i) circuit.AddComponent(std::make_unique<Switch>());
+    const size_t orGate = circuit.AddComponent(std::make_unique<OrGate>(3));
+    const size_t nandGate = circuit.AddComponent(std::make_unique<NandGate>());
+    const size_t notGate = circuit.AddComponent(std::make_unique<NotGate>());
+    for (size_t i = 0; i < 3; ++i) circuit.Connect({ i, 0, orGate, i });
+    circuit.Connect({ 1, 0, nandGate, 0 });
+    circuit.Connect({ 0, 0, nandGate, 1 });
+    circuit.Connect({ nandGate, 0, notGate, 0 });
+
+    const std::string code = ConvertToVerilog(circuit, "gates");
+    check("Verilog OR with 3 inputs", contains(code, "assign w3 = in0 | in1 | in2;"));
+    check("Verilog NAND inverts the whole expression", contains(code, "assign w4 = ~(in1 & in0);"));
+    check("Verilog NOT", contains(code, "assign w5 = ~(w4);"));
+}
+
+void testVerilogUnusualWiring()
+{
+    Circuit circuit;
+    const size_t input = circuit.AddComponent(std::make_unique<Switch>());
+    const size_t removed = circuit.AddComponent(std::make_unique<AndGate>());
+    const size_t gate = circuit.AddComponent(std::make_unique<AndGate>());
+    const size_t wiredLed = circuit.AddComponent(std::make_unique<LED>());
+    circuit.AddComponent(std::make_unique<LED>());
+    circuit.Connect({ input, 0, gate, 1 });
+    circuit.Connect({ input, 0, wiredLed, 0 });
+    circuit.RemoveComponent(removed);
+
+    const std::string code = ConvertToVerilog(circuit, "unusual");
+    check("Verilog unconnected input is 0", contains(code, "assign w2 = 1'b0 & in0;"));
+    check("Verilog LED wired to a switch", contains(code, "assign out3 = in0;"));
+    check("Verilog unconnected LED after an empty slot", contains(code, "assign out4 = 1'b0;"));
+    check("Verilog skips empty slots", !contains(code, "w1"));
+}
+
+void testVerilogEmptyCircuit()
+{
+    check("Verilog empty circuit", ConvertToVerilog(Circuit{}, "empty") == "module empty(\n);\nendmodule\n");
+}
+
 int main()
 {
     testAndGate();
@@ -901,6 +982,10 @@ int main()
     testSaveSkipsEmptySlots();
     testSaveRejectsBadData();
     testSaveFile();
+    testVerilogHalfAdder();
+    testVerilogGates();
+    testVerilogUnusualWiring();
+    testVerilogEmptyCircuit();
 
     std::cout << failedCount << " failed\n";
 

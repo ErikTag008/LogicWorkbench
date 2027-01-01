@@ -34,7 +34,9 @@ private:
 
 	void Load();
 	bool LoadLevel(const SavedLevel& saved);
+	bool AddMissingExtension(std::filesystem::path& path, const char* extension);
 	void SaveSandboxAs(std::filesystem::path path);
+	void ExportSandbox(std::filesystem::path path);
 	void OpenSandboxFile(const std::filesystem::path& path);
 
 	void OpenLevel(size_t index);

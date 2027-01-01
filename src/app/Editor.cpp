@@ -6,6 +6,7 @@
 #include "core/Switch.h"
 #include "core/LED.h"
 #include "core/CircuitCommands.h"
+#include "core/VerilogExport.h"
 #include "core/Component.h"
 #include "core/Gates.h"
 #include <cassert>
@@ -194,6 +195,11 @@ void Editor::Load(const SavedCircuit& saved)
 ChallengeResult Editor::Check(const Challenge& challenge)
 {
 	return CheckChallenge(challenge, m_circuit, m_challengeInputs, m_challengeOutputs);
+}
+
+std::string Editor::ExportVerilog(const std::string& moduleName) const
+{
+	return ConvertToVerilog(m_circuit, moduleName);
 }
 
 size_t Editor::GetGateCount() const

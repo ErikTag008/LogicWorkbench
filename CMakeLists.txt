@@ -66,6 +66,7 @@ set(CORE_FILES
     src/core/CircuitCommands.cpp
     src/core/ComponentType.cpp
     src/core/Challenge.cpp
+    src/core/VerilogExport.cpp
 )
 
 # Program 1: the app.

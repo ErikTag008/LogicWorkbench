@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <vector>
 
 class Editor
@@ -106,6 +107,7 @@ public:
 
 	void Draw();
 	SavedCircuit Save() const;
+	std::string ExportVerilog(const std::string& moduleName) const;
 	void Load(const SavedCircuit& saved);
 	ChallengeResult Check(const Challenge& challenge);
 	bool IsEmpty() const;

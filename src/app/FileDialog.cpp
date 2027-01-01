@@ -5,7 +5,9 @@
 
 namespace
 {
-	const SDL_DialogFileFilter Filters[]{ { "LogicWorkbench circuit", "json" }, { "All files", "*" } };
+	// SDL reads these after the functions below return, so they can't be local variables.
+	const SDL_DialogFileFilter CircuitFilters[]{ { "LogicWorkbench circuit", "json" }, { "All files", "*" } };
+	const SDL_DialogFileFilter VerilogFilters[]{ { "Verilog module", "v" }, { "All files", "*" } };
 	constexpr int FilterCount = 2;
 
 	struct Request
@@ -37,16 +39,17 @@ namespace
 	}
 }
 
-void ShowSaveDialog(SDL_Window* window, const char* defaultName, FileChosen onChosen)
+void ShowSaveDialog(SDL_Window* window, FileType type, const char* defaultName, FileChosen onChosen)
 {
 	auto request = std::make_unique<Request>(Request{ std::move(onChosen), {} });
-	SDL_ShowSaveFileDialog(OnDialogClosed, request.release(), window, Filters, FilterCount, defaultName);
+	const SDL_DialogFileFilter* filters = type == FileType::Verilog ? VerilogFilters : CircuitFilters;
+	SDL_ShowSaveFileDialog(OnDialogClosed, request.release(), window, filters, FilterCount, defaultName);
 }
 
 void ShowOpenDialog(SDL_Window* window, FileChosen onChosen)
 {
 	auto request = std::make_unique<Request>(Request{ std::move(onChosen), {} });
-	SDL_ShowOpenFileDialog(OnDialogClosed, request.release(), window, Filters, FilterCount, nullptr, false);
+	SDL_ShowOpenFileDialog(OnDialogClosed, request.release(), window, CircuitFilters, FilterCount, nullptr, false);
 }
 
 std::filesystem::path PathFromUtf8(const char* text)

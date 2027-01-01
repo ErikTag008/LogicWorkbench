@@ -108,22 +108,22 @@ namespace
 		text << file.rdbuf();
 		return text.str();
 	}
+}
 
-	bool WriteTextFile(const std::filesystem::path& path, const std::string& text)
+bool WriteTextFile(const std::filesystem::path& path, const std::string& text)
+{
+	// Write a second file and swap it in, so a crash halfway can't destroy the old save.
+	std::filesystem::path temporary = path;
+	temporary += ".tmp";
 	{
-		// Write a second file and swap it in, so a crash halfway can't destroy the old save.
-		std::filesystem::path temporary = path;
-		temporary += ".tmp";
-		{
-			std::ofstream file(temporary);
-			file << text;
-			file.close();
-			if (!file) return false;
-		}
-		std::error_code error;
-		std::filesystem::rename(temporary, path, error);
-		return !error;
+		std::ofstream file(temporary);
+		file << text;
+		file.close();
+		if (!file) return false;
 	}
+	std::error_code error;
+	std::filesystem::rename(temporary, path, error);
+	return !error;
 }
 
 std::vector<Wire> GetRenumberedWires(const Circuit& circuit)
