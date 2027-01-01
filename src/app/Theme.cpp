@@ -27,6 +27,8 @@ void Theme::Apply()
 	set(ImGuiCol_WindowBg, MenuBackground);
 	set(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
 	set(ImGuiCol_PopupBg, Panel);
+	set(ImGuiCol_TitleBgActive, Card);
+	set(ImGuiCol_ModalWindowDimBg, WithAlpha(MenuBackground, 160));
 	set(ImGuiCol_Border, PanelBorder);
 	set(ImGuiCol_Separator, PanelBorder);
 	set(ImGuiCol_FrameBg, Field);

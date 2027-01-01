@@ -1,6 +1,7 @@
 #pragma once
 #include "MoveCommand.h"
 #include "Node.h"
+#include "SaveData.h"
 #include "core/Challenge.h"
 #include "core/Circuit.h"
 #include "core/Command.h"
@@ -104,7 +105,10 @@ public:
 	Editor& operator=(const Editor&) = delete;
 
 	void Draw();
+	SavedCircuit Save() const;
+	void Load(const SavedCircuit& saved);
 	ChallengeResult Check(const Challenge& challenge);
+	bool IsEmpty() const;
 	size_t GetGateCount() const;
 	size_t GetChangeCount() const;
 };

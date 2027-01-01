@@ -11,6 +11,7 @@
 #include <cassert>
 #include <cfloat>
 #include <cmath>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -139,6 +140,57 @@ void Editor::Draw()
 	DrawCanvas();
 }
 
+SavedCircuit Editor::Save() const
+{
+	SavedCircuit saved;
+	for (size_t i = 0; i < m_nodes.size(); ++i)
+	{
+		if (!m_circuit.HasComponent(i)) continue;
+
+		const Component& component = m_circuit.GetComponent(i);
+		const Node& node = m_nodes.at(i);
+		const bool isOn = node.type == ComponentType::Switch && component.GetOutput();
+		saved.components.push_back({ node.type, component.GetInputCount(), node.position.x, node.position.y, isOn });
+	}
+	saved.wires = GetRenumberedWires(m_circuit);
+	return saved;
+}
+
+// Everything that can fail comes first, so a bad save leaves the editor unchanged.
+void Editor::Load(const SavedCircuit& saved)
+{
+	Circuit circuit = BuildCircuit(saved);
+
+	// Fixed nodes are added first and can't be deleted, so they are always the first ones in a save.
+	const size_t fixedCount = m_challengeInputs.size() + m_challengeOutputs.size();
+	if (saved.components.size() < fixedCount) throw std::runtime_error("Save: challenge inputs or outputs are missing");
+
+	std::vector<Node> nodes;
+	for (size_t i = 0; i < saved.components.size(); ++i)
+	{
+		const SavedComponent& component = saved.components.at(i);
+		Node node{ component.type, ImVec2(component.x, component.y), "" };
+		if (i < fixedCount)
+		{
+			if (component.type != m_nodes.at(i).type) throw std::runtime_error("Save: challenge inputs or outputs don't match");
+			node.label = m_nodes.at(i).label;
+			node.isFixed = true;
+		}
+		else if (std::find(m_palette.begin(), m_palette.end(), component.type) == m_palette.end())
+			throw std::runtime_error("Save: this component is not allowed here");
+		nodes.push_back(node);
+	}
+
+	m_circuit = std::move(circuit);
+	m_nodes = std::move(nodes);
+	m_history = CommandHistory();
+	ClearSelection();
+	for (size_t i = 0; i < m_challengeInputs.size(); ++i)
+		m_challengeInputs.at(i) = dynamic_cast<Switch*>(&m_circuit.GetComponent(i));
+	for (size_t i = 0; i < m_challengeOutputs.size(); ++i)
+		m_challengeOutputs.at(i) = dynamic_cast<LED*>(&m_circuit.GetComponent(m_challengeInputs.size() + i));
+}
+
 ChallengeResult Editor::Check(const Challenge& challenge)
 {
 	return CheckChallenge(challenge, m_circuit, m_challengeInputs, m_challengeOutputs);
@@ -147,6 +199,11 @@ ChallengeResult Editor::Check(const Challenge& challenge)
 size_t Editor::GetGateCount() const
 {
 	return CountGates(m_circuit);
+}
+
+bool Editor::IsEmpty() const
+{
+	return m_circuit.GetComponentCount() == 0;
 }
 
 size_t Editor::GetChangeCount() const
@@ -470,7 +527,7 @@ void Editor::Redo()
 
 void Editor::HandleKeys()
 {
-	if (ImGui::IsAnyItemActive() || ImGui::IsPopupOpen("CanvasMenu")) return;
+	if (ImGui::IsAnyItemActive() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return;
 
 	if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false))
 		DeleteSelection();

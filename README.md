@@ -13,12 +13,12 @@ A tool for learning digital logic: build circuits from gates, simulate them, and
 - [x] UI design: menus, buttons and standard gate symbols
 - [ ] 4-bit adder challenge
 - [ ] Solved circuits become reusable components
-- [ ] Save/load
+- [x] Save/load: circuits and stars are saved automatically, and sandbox circuits can be saved to any file
 - [ ] Verilog export
 
 ## Build
 
-Requires CMake 3.24+ and a C++20 compiler. The first configure downloads SDL3 and Dear ImGui, so it needs internet access.
+Requires CMake 3.24+ and a C++20 compiler. The first configure downloads SDL3, Dear ImGui and nlohmann/json, so it needs internet access.
 
     cmake -B build
     cmake --build build --config Debug

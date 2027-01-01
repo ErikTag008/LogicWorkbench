@@ -1,9 +1,12 @@
+#include <exception>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "app/SaveData.h"
 #include "core/Challenge.h"
 #include "core/Circuit.h"
 #include "core/CircuitCommands.h"
@@ -754,6 +757,116 @@ void testChangeCount()
     check("Run, undo and redo each count as a change", history.GetChangeCount() == 3);
 }
 
+SavedCircuit makeSavedCircuit()
+{
+    SavedCircuit saved;
+    saved.components = {
+        { ComponentType::Switch, 0, 10.0f, 20.0f, true },
+        { ComponentType::NAND, 3, 100.5f, 20.0f, false },
+        { ComponentType::LED, 1, 200.0f, 20.0f, false }
+    };
+    saved.wires = { { 0, 0, 1, 2 }, { 1, 0, 2, 0 } };
+    return saved;
+}
+
+bool failsToBuild(const SavedCircuit& saved)
+{
+    try { BuildCircuit(saved); }
+    catch (const std::exception&) { return true; }
+    return false;
+}
+
+bool failsToParse(const std::string& text)
+{
+    try { ParseSave(text); }
+    catch (const std::exception&) { return true; }
+    return false;
+}
+
+void testSaveRoundTrip()
+{
+    SaveData data;
+    data.sandbox = makeSavedCircuit();
+    data.levels = { { "Half adder", 2, makeSavedCircuit() }, { "Full adder", 1, std::nullopt } };
+    const SaveData loaded = ParseSave(WriteSave(data));
+
+    check("Save keeps the components", loaded.sandbox.components.size() == 3);
+    const SavedComponent& gate = loaded.sandbox.components.at(1);
+    check("Save keeps type and input count", gate.type == ComponentType::NAND && gate.inputCount == 3);
+    check("Save keeps positions", gate.x == 100.5f && gate.y == 20.0f);
+    check("Save keeps wires", loaded.sandbox.wires == data.sandbox.wires);
+    check("Save keeps levels", loaded.levels.size() == 2 && loaded.levels.at(0).name == "Half adder"
+        && loaded.levels.at(0).stars == 2 && loaded.levels.at(0).circuit.has_value());
+    check("Save keeps levels without a circuit", !loaded.levels.at(1).circuit.has_value());
+
+    const Circuit circuit = BuildCircuit(loaded.sandbox);
+    check("Loaded switch is still on", circuit.GetComponent(0).GetOutput());
+    check("Loaded circuit works", circuit.GetComponent(1).GetOutput());
+}
+
+void testSaveSkipsEmptySlots()
+{
+    Circuit circuit;
+    const size_t removed = circuit.AddComponent(std::make_unique<Switch>());
+    const size_t input = circuit.AddComponent(std::make_unique<Switch>());
+    const size_t output = circuit.AddComponent(std::make_unique<LED>());
+    circuit.Connect({ input, 0, output, 0 });
+    circuit.RemoveComponent(removed);
+
+    const std::vector<Wire> wires = GetRenumberedWires(circuit);
+    check("Saved wires skip empty slots", wires.size() == 1 && wires.at(0) == Wire{ 0, 0, 1, 0 });
+}
+
+void testSaveRejectsBadData()
+{
+    check("The valid circuit builds", !failsToBuild(makeSavedCircuit()));
+
+    SavedCircuit saved = makeSavedCircuit();
+    saved.wires.push_back({ 0, 0, 9, 0 });
+    check("Wire to a missing component is rejected", failsToBuild(saved));
+
+    saved = makeSavedCircuit();
+    saved.wires.push_back({ 1, 0, 1, 0 });
+    check("Saved loop is rejected", failsToBuild(saved));
+
+    saved = makeSavedCircuit();
+    saved.components.at(1).inputCount = 1000000000;
+    check("Too many inputs are rejected", failsToBuild(saved));
+    saved.components.at(1).inputCount = 1;
+    saved.wires.clear();
+    check("Too few inputs are rejected", failsToBuild(saved));
+
+    SaveData data;
+    data.sandbox = makeSavedCircuit();
+    const std::string text = WriteSave(data);
+    check("Cut off file is rejected", failsToParse(text.substr(0, text.size() / 2)));
+    check("Empty file is rejected", failsToParse(""));
+    std::string unknown = text;
+    unknown.replace(unknown.find("nand"), 4, "what");
+    check("Unknown component type is rejected", failsToParse(unknown));
+}
+
+void testSaveFile()
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "logic_workbench_test.json";
+    SaveData data;
+    check("Save file is written", WriteSaveFile(path, data));
+    data.sandbox = makeSavedCircuit();
+    check("Save file is replaced", WriteSaveFile(path, data));
+    check("Save file is read back", ReadSaveFile(path).sandbox.components.size() == 3);
+
+    check("Circuit file is written", WriteCircuitFile(path, makeSavedCircuit()));
+    const SavedCircuit circuit = ReadCircuitFile(path);
+    check("Circuit file is read back", circuit.components.size() == 3 && circuit.wires == makeSavedCircuit().wires);
+
+    WriteSaveFile(path, data);
+    bool failed = false;
+    try { ReadCircuitFile(path); }
+    catch (const std::exception&) { failed = true; }
+    check("The autosave file is not a circuit file", failed);
+    std::filesystem::remove(path);
+}
+
 int main()
 {
     testAndGate();
@@ -784,6 +897,10 @@ int main()
     testChallengeStars();
     testCountGates();
     testChangeCount();
+    testSaveRoundTrip();
+    testSaveSkipsEmptySlots();
+    testSaveRejectsBadData();
+    testSaveFile();
 
     std::cout << failedCount << " failed\n";
 

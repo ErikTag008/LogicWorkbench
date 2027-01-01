@@ -3,9 +3,25 @@
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
+#include <filesystem>
 #include <iostream>
+#include "FileDialog.h"
 #include "Game.h"
 #include "Theme.h"
+
+namespace
+{
+	std::filesystem::path GetSavePath()
+	{
+		std::filesystem::path folder;
+		if (char* text = SDL_GetPrefPath(nullptr, "LogicWorkbench"))
+		{
+			folder = PathFromUtf8(text);
+			SDL_free(text);
+		}
+		return folder / "save.json";
+	}
+}
 
 int main(int, char*[])
 {
@@ -30,7 +46,7 @@ int main(int, char*[])
 	ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
 	ImGui_ImplSDLRenderer3_Init(renderer);
 
-	Game game;
+	Game game(GetSavePath(), window);
 	bool running = true;
 	while (running)
 	{
@@ -53,6 +69,7 @@ int main(int, char*[])
 		ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
 		SDL_RenderPresent(renderer);
 	}
+	game.Save();
 
 	ImGui_ImplSDLRenderer3_Shutdown();
 	ImGui_ImplSDL3_Shutdown();

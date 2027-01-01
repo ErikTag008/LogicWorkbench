@@ -8,6 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Download the libraries the first time CMake runs (this needs internet).
 # SDL opens the window and reads the mouse and keyboard. Dear ImGui draws the UI.
+# nlohmann/json reads and writes the save file.
 include(FetchContent)
 
 # Build SDL into our .exe, so there is no SDL3.dll to copy around.
@@ -23,7 +24,11 @@ FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP OFF
 )
-FetchContent_MakeAvailable(SDL3 imgui)
+FetchContent_Declare(json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    DOWNLOAD_EXTRACT_TIMESTAMP OFF
+)
+FetchContent_MakeAvailable(SDL3 imgui json)
 
 # ImGui has no CMakeLists.txt of its own, so we list its files here.
 # The two "backends" connect ImGui to SDL: one for input, one for drawing.
@@ -71,12 +76,15 @@ add_executable(logic_workbench
     src/app/Game.cpp
     src/app/Drawing.cpp
     src/app/Theme.cpp
+    src/app/SaveData.cpp
+    src/app/FileDialog.cpp
     ${CORE_FILES})
-target_link_libraries(logic_workbench imgui)
+target_link_libraries(logic_workbench imgui nlohmann_json::nlohmann_json)
 
 # Program 2: the tests. It uses the same core files, but has its own main().
 # It does not link SDL or ImGui, so src/core can't depend on them by accident.
-add_executable(logic_tests tests/tests.cpp ${CORE_FILES})
+add_executable(logic_tests tests/tests.cpp src/app/SaveData.cpp ${CORE_FILES})
+target_link_libraries(logic_tests nlohmann_json::nlohmann_json)
 
 # Lets Visual Studio and GitHub run the tests.
 enable_testing()

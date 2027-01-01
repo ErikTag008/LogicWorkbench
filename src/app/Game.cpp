@@ -1,9 +1,13 @@
 #include "Game.h"
 #include "Drawing.h"
+#include "FileDialog.h"
 #include "Theme.h"
 #include <algorithm>
 #include <cfloat>
+#include <exception>
+#include <iostream>
 #include <string>
+#include <system_error>
 
 namespace
 {
@@ -17,6 +21,7 @@ namespace
 	constexpr float CardGap = 14.0f;
 	constexpr float LogoSize = 72.0f;
 	constexpr float TitleFontSize = 42.0f;
+	constexpr float SandboxButtonsX = 230.0f;
 
 	void DrawCenteredText(ImDrawList* drawList, ImVec2 center, float fontSize, ImU32 color, const std::string& text)
 	{
@@ -44,9 +49,79 @@ namespace
 	}
 }
 
-Game::Game()
+Game::Game(const std::filesystem::path& savePath, SDL_Window* window) : m_savePath(savePath), m_window(window)
 {
 	for (const Challenge& challenge : GetChallenges()) m_levels.push_back(Level{ challenge, nullptr, std::nullopt });
+	Load();
+}
+
+void Game::Save() const
+{
+	SaveData data;
+	data.sandbox = m_sandbox.Save();
+	for (const Level& level : m_levels)
+	{
+		if (level.editor == nullptr && level.bestStars == 0) continue;
+
+		SavedLevel saved{ level.challenge.name, level.bestStars, std::nullopt };
+		if (level.editor != nullptr) saved.circuit = level.editor->Save();
+		data.levels.push_back(saved);
+	}
+	if (!WriteSaveFile(m_savePath, data)) std::cerr << "Saving failed\n";
+}
+
+void Game::Load()
+{
+	std::error_code error;
+	if (!std::filesystem::exists(m_savePath, error)) return;
+
+	bool isComplete = true;
+	try
+	{
+		const SaveData data = ReadSaveFile(m_savePath);
+		for (const SavedLevel& saved : data.levels)
+		{
+			if (!LoadLevel(saved)) isComplete = false;
+		}
+		m_sandbox.Load(data.sandbox);
+	}
+	catch (const std::exception& e)
+	{
+		std::cerr << "Loading failed: " << e.what() << '\n';
+		isComplete = false;
+	}
+
+	// The next save would overwrite whatever could not be loaded, so keep a copy of it.
+	if (!isComplete)
+	{
+		std::filesystem::path backup = m_savePath;
+		backup += ".backup";
+		std::filesystem::copy_file(m_savePath, backup, std::filesystem::copy_options::overwrite_existing, error);
+	}
+}
+
+bool Game::LoadLevel(const SavedLevel& saved)
+{
+	for (Level& level : m_levels)
+	{
+		if (level.challenge.name != saved.name) continue;
+
+		level.bestStars = saved.stars;
+		if (!saved.circuit) return true;
+		try
+		{
+			auto editor = std::make_unique<Editor>(level.challenge);
+			editor->Load(*saved.circuit);
+			level.editor = std::move(editor);
+			return true;
+		}
+		catch (const std::exception& e)
+		{
+			std::cerr << "Loading " << saved.name << " failed: " << e.what() << '\n';
+			return false;
+		}
+	}
+	return false;
 }
 
 void Game::Draw()
@@ -82,6 +157,7 @@ void Game::CheckLevel(Level& level)
 	level.result = level.editor->Check(level.challenge);
 	level.checkedChangeCount = level.editor->GetChangeCount();
 	if (level.result->stars > level.bestStars) level.bestStars = level.result->stars;
+	Save();
 }
 
 void Game::DrawMenu()
@@ -165,7 +241,80 @@ void Game::DrawCard(size_t index, ImVec2 size)
 void Game::DrawSandbox()
 {
 	DrawTopBar("Sandbox");
+	DrawSandboxFileButtons();
 	m_sandbox.Draw();
+}
+
+void Game::DrawSandboxFileButtons()
+{
+	const auto chooseFile = [this]
+	{
+		ShowOpenDialog(m_window, [this](const std::filesystem::path& path) { OpenSandboxFile(path); });
+	};
+
+	ImGui::SameLine(SandboxButtonsX);
+	if (ImGui::Button("Open..."))
+	{
+		const bool isInFile = m_sandboxFileChangeCount == m_sandbox.GetChangeCount();
+		if (m_sandbox.IsEmpty() || isInFile) chooseFile();
+		else ImGui::OpenPopup("Replace sandbox?");
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Save as..."))
+		ShowSaveDialog(m_window, "circuit.json", [this](const std::filesystem::path& path) { SaveSandboxAs(path); });
+	ImGui::SameLine();
+	ImGui::TextUnformatted(m_sandboxMessage.c_str());
+
+	if (ImGui::BeginPopupModal("Replace sandbox?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::TextUnformatted("Opening a file replaces the circuit in the sandbox,\nand it has changes you haven't saved to a file.");
+		if (ImGui::Button("Open anyway"))
+		{
+			chooseFile();
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+	}
+}
+
+void Game::SaveSandboxAs(std::filesystem::path path)
+{
+	if (!path.has_extension())
+	{
+		// The dialog only asked about replacing the name without .json.
+		path += ".json";
+		std::error_code error;
+		if (std::filesystem::exists(path, error))
+		{
+			m_sandboxMessage = "Not saved: " + PathToUtf8(path.filename()) + " already exists";
+			return;
+		}
+	}
+
+	if (!WriteCircuitFile(path, m_sandbox.Save()))
+	{
+		m_sandboxMessage = "Could not save " + PathToUtf8(path.filename());
+		return;
+	}
+	m_sandboxFileChangeCount = m_sandbox.GetChangeCount();
+	m_sandboxMessage = "Saved " + PathToUtf8(path.filename());
+}
+
+void Game::OpenSandboxFile(const std::filesystem::path& path)
+{
+	try
+	{
+		m_sandbox.Load(ReadCircuitFile(path));
+		m_sandboxFileChangeCount = m_sandbox.GetChangeCount();
+		m_sandboxMessage = "Opened " + PathToUtf8(path.filename());
+	}
+	catch (const std::exception& e)
+	{
+		std::cerr << "Opening failed: " << e.what() << '\n';
+		m_sandboxMessage = PathToUtf8(path.filename()) + " is not a valid circuit file";
+	}
 }
 
 void Game::DrawLevel(Level& level)
@@ -183,7 +332,11 @@ void Game::DrawLevel(Level& level)
 void Game::DrawTopBar(const char* title)
 {
 	ImGui::PushStyleColor(ImGuiCol_Button, Theme::Card);
-	if (ImGui::Button("Back to menu")) m_screen = Screen::Menu;
+	if (ImGui::Button("Back to menu"))
+	{
+		m_screen = Screen::Menu;
+		Save();
+	}
 	ImGui::PopStyleColor();
 
 	const ImVec2 min = ImGui::GetItemRectMin();
