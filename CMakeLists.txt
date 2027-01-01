@@ -5,6 +5,9 @@ project(LogicWorkbench LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Build the C++ runtime into our .exe, so it runs on PCs without the Visual C++ runtime installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 # The first configure needs internet.
 include(FetchContent)
 
@@ -73,6 +76,9 @@ add_executable(logic_workbench
     src/app/FileDialog.cpp
     ${CORE_FILES})
 target_link_libraries(logic_workbench imgui nlohmann_json::nlohmann_json)
+
+# Debug keeps the console window, because errors are printed there.
+set_target_properties(logic_workbench PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
 
 # The app loads its font from the folder the .exe is in.
 add_custom_command(TARGET logic_workbench POST_BUILD
