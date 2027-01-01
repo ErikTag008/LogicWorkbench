@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "circuit": {
+    "components": [
+      {
+        "type": "switch",
+        "inputs": 0,
+        "x": 40.0,
+        "y": 60.0,
+        "on": false
+      },
+      {
+        "type": "switch",
+        "inputs": 0,
+        "x": 40.0,
+        "y": 190.0,
+        "on": false
+      },
+      {
+        "type": "switch",
+        "inputs": 0,
+        "x": 40.0,
+        "y": 330.0,
+        "on": false
+      },
+      {
+        "type": "xor",
+        "inputs": 2,
+        "x": 220.0,
+        "y": 60.0,
+        "on": false
+      },
+      {
+        "type": "xor",
+        "inputs": 2,
+        "x": 400.0,
+        "y": 60.0,
+        "on": false
+      },
+      {
+        "type": "nand",
+        "inputs": 2,
+        "x": 220.0,
+        "y": 180.0,
+        "on": false
+      },
+      {
+        "type": "nand",
+        "inputs": 2,
+        "x": 400.0,
+        "y": 170.0,
+        "on": false
+      },
+      {
+        "type": "nand",
+        "inputs": 2,
+        "x": 580.0,
+        "y": 180.0,
+        "on": false
+      },
+      {
+        "type": "or",
+        "inputs": 3,
+        "x": 220.0,
+        "y": 310.0,
+        "on": false
+      },
+      {
+        "type": "not",
+        "inputs": 1,
+        "x": 400.0,
+        "y": 325.0,
+        "on": false
+      },
+      {
+        "type": "and",
+        "inputs": 3,
+        "x": 220.0,
+        "y": 440.0,
+        "on": false
+      },
+      {
+        "type": "led",
+        "inputs": 1,
+        "x": 760.0,
+        "y": 60.0,
+        "on": false
+      },
+      {
+        "type": "led",
+        "inputs": 1,
+        "x": 760.0,
+        "y": 180.0,
+        "on": false
+      },
+      {
+        "type": "led",
+        "inputs": 1,
+        "x": 760.0,
+        "y": 325.0,
+        "on": false
+      },
+      {
+        "type": "led",
+        "inputs": 1,
+        "x": 760.0,
+        "y": 455.0,
+        "on": false
+      }
+    ],
+    "wires": [
+      {
+        "from": 0,
+        "fromPin": 0,
+        "to": 3,
+        "toPin": 0
+      },
+      {
+        "from": 1,
+        "fromPin": 0,
+        "to": 3,
+        "toPin": 1
+      },
+      {
+        "from": 3,
+        "fromPin": 0,
+        "to": 4,
+        "toPin": 0
+      },
+      {
+        "from": 2,
+        "fromPin": 0,
+        "to": 4,
+        "toPin": 1
+      },
+      {
+        "from": 0,
+        "fromPin": 0,
+        "to": 5,
+        "toPin": 0
+      },
+      {
+        "from": 1,
+        "fromPin": 0,
+        "to": 5,
+        "toPin": 1
+      },
+      {
+        "from": 3,
+        "fromPin": 0,
+        "to": 6,
+        "toPin": 0
+      },
+      {
+        "from": 2,
+        "fromPin": 0,
+        "to": 6,
+        "toPin": 1
+      },
+      {
+        "from": 5,
+        "fromPin": 0,
+        "to": 7,
+        "toPin": 0
+      },
+      {
+        "from": 6,
+        "fromPin": 0,
+        "to": 7,
+        "toPin": 1
+      },
+      {
+        "from": 0,
+        "fromPin": 0,
+        "to": 8,
+        "toPin": 0
+      },
+      {
+        "from": 1,
+        "fromPin": 0,
+        "to": 8,
+        "toPin": 1
+      },
+      {
+        "from": 2,
+        "fromPin": 0,
+        "to": 8,
+        "toPin": 2
+      },
+      {
+        "from": 8,
+        "fromPin": 0,
+        "to": 9,
+        "toPin": 0
+      },
+      {
+        "from": 0,
+        "fromPin": 0,
+        "to": 10,
+        "toPin": 0
+      },
+      {
+        "from": 1,
+        "fromPin": 0,
+        "to": 10,
+        "toPin": 1
+      },
+      {
+        "from": 2,
+        "fromPin": 0,
+        "to": 10,
+        "toPin": 2
+      },
+      {
+        "from": 4,
+        "fromPin": 0,
+        "to": 11,
+        "toPin": 0
+      },
+      {
+        "from": 7,
+        "fromPin": 0,
+        "to": 12,
+        "toPin": 0
+      },
+      {
+        "from": 9,
+        "fromPin": 0,
+        "to": 13,
+        "toPin": 0
+      },
+      {
+        "from": 10,
+        "fromPin": 0,
+        "to": 14,
+        "toPin": 0
+      }
+    ]
+  }
+}
