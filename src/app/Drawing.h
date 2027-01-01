@@ -11,7 +11,6 @@ const char* GetTypeLabel(ComponentType type);
 void DrawWireCurve(ImDrawList* drawList, ImVec2 from, ImVec2 to, ImU32 color, float thickness, bool isGlowing);
 float GetWireBend(ImVec2 from, ImVec2 to);
 
-// Input leads start on the left edge and the output lead ends on the right edge, evenly spaced like the pins.
 void DrawGate(ImDrawList* drawList, ComponentType type, ImVec2 topLeft, ImVec2 size,
 	const std::vector<bool>& inputs, bool output);
 void DrawToggle(ImDrawList* drawList, ImVec2 center, ImVec2 size, bool isOn);

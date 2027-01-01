@@ -21,6 +21,37 @@ namespace
 		}
 		return folder / "save.json";
 	}
+
+	struct App
+	{
+		SDL_Window* window;
+		SDL_Renderer* renderer;
+		Game& game;
+	};
+
+	void DrawFrame(App& app)
+	{
+		ImGui_ImplSDLRenderer3_NewFrame();
+		ImGui_ImplSDL3_NewFrame();
+		ImGui::NewFrame();
+
+		app.game.Draw();
+
+		ImGui::Render();
+		SDL_SetRenderDrawColor(app.renderer, 30, 30, 35, 255);
+		SDL_RenderClear(app.renderer);
+		ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), app.renderer);
+		SDL_RenderPresent(app.renderer);
+	}
+
+	// On Windows SDL_PollEvent blocks while the window is being resized, so the main loop can't draw.
+	bool SDLCALL DrawWhileResizing(void* userdata, SDL_Event* event)
+	{
+		App& app = *static_cast<App*>(userdata);
+		if (event->type == SDL_EVENT_WINDOW_EXPOSED && event->window.data1 == 1
+			&& event->window.windowID == SDL_GetWindowID(app.window)) DrawFrame(app);
+		return true;
+	}
 }
 
 int main(int, char*[])
@@ -47,6 +78,8 @@ int main(int, char*[])
 	ImGui_ImplSDLRenderer3_Init(renderer);
 
 	Game game(GetSavePath(), window);
+	App app{ window, renderer, game };
+	SDL_AddEventWatch(DrawWhileResizing, &app);
 	bool running = true;
 	while (running)
 	{
@@ -57,18 +90,9 @@ int main(int, char*[])
 			if (event.type == SDL_EVENT_QUIT) running = false;
 		}
 
-		ImGui_ImplSDLRenderer3_NewFrame();
-		ImGui_ImplSDL3_NewFrame();
-		ImGui::NewFrame();
-
-		game.Draw();
-
-		ImGui::Render();
-		SDL_SetRenderDrawColor(renderer, 30, 30, 35, 255);
-		SDL_RenderClear(renderer);
-		ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
-		SDL_RenderPresent(renderer);
+		DrawFrame(app);
 	}
+	SDL_RemoveEventWatch(DrawWhileResizing, &app);
 	game.Save();
 
 	ImGui_ImplSDLRenderer3_Shutdown();

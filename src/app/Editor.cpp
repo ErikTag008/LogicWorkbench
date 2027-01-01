@@ -566,7 +566,6 @@ void Editor::SetInputCount(size_t node, size_t count)
 	auto group = std::make_unique<CommandGroup>();
 	for (size_t i = currentCount; i < count; ++i) group->Add(std::make_unique<AddInputCommand>(m_circuit, node));
 
-	// Go from the last input to the first, so removing one doesn't change the index of the next.
 	size_t removeCount = currentCount > count ? currentCount - count : 0;
 	for (size_t i = currentCount; i-- > 0 && removeCount > 0; )
 	{
@@ -802,7 +801,6 @@ bool Editor::ShowPaletteItem(ComponentType type)
 	ImGui::PopID();
 	ImGui::PopStyleColor(2);
 
-	// Letting go on the button itself is a click, so it only becomes a drag outside it.
 	if (ImGui::IsItemActive())
 	{
 		if (ImGui::IsItemHovered()) m_paletteDrag.reset();

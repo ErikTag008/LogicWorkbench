@@ -34,10 +34,8 @@ struct SaveData
 	std::vector<SavedLevel> levels;
 };
 
-// Deleted components leave empty slots in a circuit. The returned wires count only the slots in use.
 std::vector<Wire> GetRenumberedWires(const Circuit& circuit);
 
-// These throw std::exception if the data is not valid.
 Circuit BuildCircuit(const SavedCircuit& saved);
 SaveData ParseSave(const std::string& text);
 SaveData ReadSaveFile(const std::filesystem::path& path);

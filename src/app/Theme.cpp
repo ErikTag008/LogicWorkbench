@@ -1,8 +1,22 @@
 #include "Theme.h"
+#include <SDL3/SDL.h>
+#include <string>
+
+namespace
+{
+	void LoadFont()
+	{
+		ImFontAtlas* fonts = ImGui::GetIO().Fonts;
+		const char* folder = SDL_GetBasePath();
+		const std::string path = std::string(folder != nullptr ? folder : "") + "Roboto-Medium.ttf";
+		if (SDL_GetPathInfo(path.c_str(), nullptr)) fonts->AddFontFromFileTTF(path.c_str());
+		else fonts->AddFontDefaultVector();
+	}
+}
 
 void Theme::Apply()
 {
-	ImGui::GetIO().Fonts->AddFontDefaultVector();
+	LoadFont();
 
 	ImGuiStyle& style = ImGui::GetStyle();
 	style.FontSizeBase = FontSize;
