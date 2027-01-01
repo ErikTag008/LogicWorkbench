@@ -42,6 +42,14 @@ add_library(imgui STATIC
 target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_link_libraries(imgui PUBLIC SDL3::SDL3)
 
+# ImGui's own tool turns the font into a C array, so the font ends up inside our .exe.
+add_executable(embed_font ${imgui_SOURCE_DIR}/misc/fonts/binary_to_compressed_c.cpp)
+set(FONT_FILE ${CMAKE_SOURCE_DIR}/assets/Aileron-SemiBold.otf)
+set(FONT_HEADER ${CMAKE_BINARY_DIR}/AileronFont.h)
+add_custom_command(OUTPUT ${FONT_HEADER}
+    COMMAND embed_font ${FONT_FILE} Aileron > ${FONT_HEADER}
+    DEPENDS embed_font ${FONT_FILE})
+
 # After the libraries, so the warnings only apply to our own code.
 if(MSVC)
     add_compile_options(/W4)
@@ -74,17 +82,13 @@ add_executable(logic_workbench
     src/app/Theme.cpp
     src/app/SaveData.cpp
     src/app/FileDialog.cpp
+    ${FONT_HEADER}
     ${CORE_FILES})
 target_link_libraries(logic_workbench imgui nlohmann_json::nlohmann_json)
+target_include_directories(logic_workbench PRIVATE ${CMAKE_BINARY_DIR})
 
 # Debug keeps the console window, because errors are printed there.
 set_target_properties(logic_workbench PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
-
-# The app loads its font from the folder the .exe is in.
-add_custom_command(TARGET logic_workbench POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf
-        $<TARGET_FILE_DIR:logic_workbench>)
 
 # The tests don't link SDL or ImGui, so src/core can't depend on them by accident.
 add_executable(logic_tests tests/tests.cpp src/app/SaveData.cpp ${CORE_FILES})
